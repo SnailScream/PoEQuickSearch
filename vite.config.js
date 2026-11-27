@@ -1,5 +1,9 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const projectRoot = dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   root: 'src/renderer',
@@ -13,5 +17,11 @@ export default defineConfig({
   build: {
     outDir: '../../dist',
     emptyOutDir: true,
+    rollupOptions: {
+      input: {
+        main: resolve(projectRoot, 'src/renderer/index.html'),
+        price: resolve(projectRoot, 'src/renderer/price.html'),
+      },
+    },
   },
 });

@@ -19,8 +19,12 @@ const { searchWiki, getArticle } = require('./wiki');
 const { searchCraft } = require('./craft');
 const { getNinjaLeagues, getNinjaOverview } = require('./ninja');
 const { checkForUpdates } = require('./updates');
+const { copyItemFromGame, parsePoEItem } = require('./pricecheck');
+const { buildTradeUrl, getStatIndex, searchItem, warmupTradeSession } = require('./trade');
 
 const DEFAULT_HOTKEY = 'Alt+Shift+Q';
+const DEFAULT_PRICE_HOTKEY = 'Alt+E';
+const DEFAULT_PRICE_PINNED = true;
 const DEFAULT_PINNED = true;
 const DEFAULT_AUTO_CENTER = true;
 const DEFAULT_UI_LANGUAGE = 'ru';
@@ -33,13 +37,18 @@ const MAX_WIDTH = 1100;
 const TRAY_ICON = path.join(__dirname, 'assets', 'tray.png');
 
 let windowRef = null;
+let priceWindowRef = null;
 let trayRef = null;
 let configPath = null;
 let currentHotkey = DEFAULT_HOTKEY;
 let currentPinned = DEFAULT_PINNED;
+let currentPricePinned = DEFAULT_PRICE_PINNED;
 let currentAutoCenter = DEFAULT_AUTO_CENTER;
 let currentUiLanguage = DEFAULT_UI_LANGUAGE;
 let capturing = false;
+let priceBusy = false;
+let priceReady = false;
+const priceQueue = [];
 let updateCheckBusy = false;
 let updateAvailable = null;
 let updateNotification = null;
@@ -58,6 +67,7 @@ function initialBounds() {
 function loadConfig() {
   let hotkey = DEFAULT_HOTKEY;
   let pinned = DEFAULT_PINNED;
+  let pricePinned = DEFAULT_PRICE_PINNED;
   let autoCenter = DEFAULT_AUTO_CENTER;
   let uiLanguage = DEFAULT_UI_LANGUAGE;
 
@@ -67,6 +77,7 @@ function loadConfig() {
       hotkey = parsed.hotkey.trim();
     }
     if (typeof parsed.pinned === 'boolean') pinned = parsed.pinned;
+    if (typeof parsed.pricePinned === 'boolean') pricePinned = parsed.pricePinned;
     if (typeof parsed.autoCenter === 'boolean') autoCenter = parsed.autoCenter;
     if (parsed.uiLanguage === 'en' || parsed.uiLanguage === 'ru') {
       uiLanguage = parsed.uiLanguage;
@@ -75,7 +86,7 @@ function loadConfig() {
     // first run or unreadable config
   }
 
-  return { hotkey, pinned, autoCenter, uiLanguage };
+  return { hotkey, pinned, pricePinned, autoCenter, uiLanguage };
 }
 
 function saveConfig() {
@@ -87,6 +98,7 @@ function saveConfig() {
         {
           hotkey: currentHotkey,
           pinned: currentPinned,
+          pricePinned: currentPricePinned,
           autoCenter: currentAutoCenter,
           uiLanguage: currentUiLanguage,
         },
@@ -99,9 +111,9 @@ function saveConfig() {
   }
 }
 
-function registerHotkey(accelerator) {
+function registerHotkey(accelerator, handler = toggleWindow) {
   try {
-    return globalShortcut.register(accelerator, toggleWindow);
+    return globalShortcut.register(accelerator, handler);
   } catch {
     return false;
   }
@@ -169,6 +181,16 @@ function setPinned(value) {
   }
   saveConfig();
   return { ok: true, pinned: currentPinned };
+}
+
+function setPricePinned(value) {
+  currentPricePinned = Boolean(value);
+  if (priceWindowRef && !priceWindowRef.isDestroyed()) {
+    priceWindowRef.setAlwaysOnTop(currentPricePinned, 'screen-saver');
+    if (currentPricePinned) priceWindowRef.moveTop();
+  }
+  saveConfig();
+  return { ok: true, pricePinned: currentPricePinned };
 }
 
 function setAutoCenter(value) {
@@ -264,10 +286,135 @@ function toggleWindow() {
   else showWindow();
 }
 
+function sendToPrice(channel, payload) {
+  if (priceReady && priceWindowRef && !priceWindowRef.isDestroyed()) {
+    priceWindowRef.webContents.send(channel, payload);
+    return;
+  }
+  priceQueue.push([channel, payload]);
+}
+
+function priceWindowBounds(width, height) {
+  const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  return {
+    x: Math.round(area.x + Math.max(0, area.width - width - 24)),
+    y: Math.round(area.y + 24),
+    width,
+    height,
+  };
+}
+
+function createPriceWindow() {
+  if (priceWindowRef && !priceWindowRef.isDestroyed()) return;
+
+  const width = 660;
+  const height = 560;
+  priceReady = false;
+
+  priceWindowRef = new BrowserWindow({
+    ...priceWindowBounds(width, height),
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: true,
+    skipTaskbar: true,
+    alwaysOnTop: currentPricePinned,
+    show: false,
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      spellcheck: false,
+    },
+  });
+
+  priceWindowRef.setAlwaysOnTop(currentPricePinned, 'screen-saver');
+
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) {
+    priceWindowRef.loadURL(new URL('price.html', devUrl).href);
+  } else {
+    priceWindowRef.loadFile(path.join(__dirname, '../../dist/price.html'));
+  }
+
+  priceWindowRef.webContents.once('did-finish-load', () => {
+    priceReady = true;
+    for (const [channel, payload] of priceQueue.splice(0)) {
+      if (priceWindowRef && !priceWindowRef.isDestroyed()) {
+        priceWindowRef.webContents.send(channel, payload);
+      }
+    }
+  });
+
+  priceWindowRef.on('closed', () => {
+    priceWindowRef = null;
+    priceReady = false;
+  });
+}
+
+function showPriceWindow() {
+  if (!priceWindowRef || priceWindowRef.isDestroyed()) createPriceWindow();
+  if (!priceWindowRef || priceWindowRef.isDestroyed()) return;
+
+  if (!priceWindowRef.isVisible()) {
+    const [width, height] = priceWindowRef.getSize();
+    priceWindowRef.setBounds(priceWindowBounds(width, height));
+  }
+
+  // Do not steal focus from the game: Alt+E must work while hovering an item.
+  priceWindowRef.setAlwaysOnTop(currentPricePinned, 'screen-saver');
+  priceWindowRef.showInactive();
+  priceWindowRef.moveTop();
+}
+
+function hidePriceWindow() {
+  if (priceWindowRef && !priceWindowRef.isDestroyed() && priceWindowRef.isVisible()) {
+    priceWindowRef.hide();
+  }
+}
+
+async function handlePriceHotkey() {
+  if (priceBusy) return;
+  priceBusy = true;
+
+  try {
+    createPriceWindow();
+    const copied = await copyItemFromGame();
+
+    if (!copied.ok) {
+      sendToPrice('price:error', copied.error);
+      showPriceWindow();
+      return;
+    }
+
+    let statIndex = [];
+    try {
+      statIndex = await getStatIndex();
+    } catch {
+      // Basic item fields still work when the stat dictionary is unavailable.
+    }
+
+    const item = parsePoEItem(copied.text, statIndex);
+    if (item) sendToPrice('price:item', item);
+    else sendToPrice('price:error', 'Could not parse the copied item text.');
+
+    showPriceWindow();
+  } catch (error) {
+    sendToPrice('price:error', error?.message ?? String(error));
+    showPriceWindow();
+  } finally {
+    priceBusy = false;
+  }
+}
+
 function reloadApp() {
   if (!windowRef) createWindow();
   showWindow();
   windowRef.webContents.reloadIgnoringCache();
+  if (priceWindowRef && !priceWindowRef.isDestroyed()) {
+    priceWindowRef.webContents.reloadIgnoringCache();
+  }
 }
 
 function buildTrayTemplate() {
@@ -287,6 +434,7 @@ function buildTrayTemplate() {
   }
 
   template.push(
+    { label: 'Price Check (PoE 2)', click: () => handlePriceHotkey() },
     { label: 'Reload', click: () => reloadApp() },
     { type: 'separator' },
     { label: 'Exit', click: () => app.quit() },
@@ -406,17 +554,50 @@ ipcMain.handle('wiki:open', async (_event, url) => {
 
 ipcMain.handle('settings:get', () => ({
   hotkey: currentHotkey,
+  priceHotkey: DEFAULT_PRICE_HOTKEY,
+  pricePinned: currentPricePinned,
   pinned: currentPinned,
   autoCenter: currentAutoCenter,
   uiLanguage: currentUiLanguage,
 }));
 ipcMain.handle('settings:setPinned', (_event, value) => setPinned(value));
+ipcMain.handle('price:setPinned', (_event, value) => setPricePinned(value));
 ipcMain.handle('settings:setAutoCenter', (_event, value) => setAutoCenter(value));
 ipcMain.handle('settings:setUiLanguage', (_event, value) => setUiLanguage(value));
 ipcMain.handle('window:center', () => centerWindow());
 ipcMain.handle('settings:captureStart', () => startCapture());
 ipcMain.handle('settings:captureCancel', () => cancelCapture());
 ipcMain.handle('settings:setHotkey', (_event, value) => setHotkey(value));
+
+ipcMain.handle('price:search', async (_event, payload) => {
+  if (!payload?.item) return { ok: false, error: 'No item was provided.' };
+  try {
+    const result = await searchItem(payload.item, payload.enabledIds);
+    return { ok: true, ...result };
+  } catch (error) {
+    return { ok: false, error: error?.message ?? String(error) };
+  }
+});
+
+ipcMain.handle('price:openTrade', async (_event, payload) => {
+  const league = String(payload?.league ?? '').trim();
+  const searchId = String(payload?.searchId ?? '').trim();
+  if (!league || !/^[A-Za-z0-9_-]+$/.test(searchId)) return false;
+
+  const url = buildTradeUrl(league, searchId);
+  try {
+    const parsed = new URL(url);
+    if (parsed.origin !== 'https://www.pathofexile.com') return false;
+    if (!parsed.pathname.startsWith('/trade2/search/poe2/')) return false;
+  } catch {
+    return false;
+  }
+
+  await shell.openExternal(url);
+  return true;
+});
+
+ipcMain.on('price:hide', () => hidePriceWindow());
 
 ipcMain.on('window:hide', () => hideWindow());
 
@@ -451,6 +632,7 @@ app.whenReady().then(() => {
   const config = loadConfig();
   currentHotkey = config.hotkey;
   currentPinned = config.pinned;
+  currentPricePinned = config.pricePinned;
   currentAutoCenter = config.autoCenter;
   currentUiLanguage = config.uiLanguage;
 
@@ -460,6 +642,13 @@ app.whenReady().then(() => {
   if (!registerHotkey(currentHotkey)) {
     console.error(`Не удалось зарегистрировать горячую клавишу ${currentHotkey}.`);
   }
+  if (!registerHotkey(DEFAULT_PRICE_HOTKEY, handlePriceHotkey)) {
+    console.error(`Не удалось зарегистрировать горячую клавишу ${DEFAULT_PRICE_HOTKEY}.`);
+  }
+
+  // Warm up the Chromium trade session in the background so the first Alt+E
+  // does not wait for the Cloudflare browser check.
+  warmupTradeSession().catch(() => {});
 });
 
 app.on('second-instance', () => showWindow());

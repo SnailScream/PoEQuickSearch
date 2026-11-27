@@ -19,6 +19,20 @@ contextBridge.exposeInMainWorld('wikiApi', {
   center: () => ipcRenderer.invoke('window:center'),
   captureStart: () => ipcRenderer.invoke('settings:captureStart'),
   captureCancel: () => ipcRenderer.invoke('settings:captureCancel'),
+  priceSearch: (payload) => ipcRenderer.invoke('price:search', payload),
+  priceOpenTrade: (payload) => ipcRenderer.invoke('price:openTrade', payload),
+  priceSetPinned: (pinned) => ipcRenderer.invoke('price:setPinned', pinned),
+  priceHide: () => ipcRenderer.send('price:hide'),
+  onPriceItem: (callback) => {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on('price:item', listener);
+    return () => ipcRenderer.removeListener('price:item', listener);
+  },
+  onPriceError: (callback) => {
+    const listener = (_event, message) => callback(message);
+    ipcRenderer.on('price:error', listener);
+    return () => ipcRenderer.removeListener('price:error', listener);
+  },
   onHidden: (callback) => {
     const listener = () => callback();
     ipcRenderer.on('window:hidden', listener);
