@@ -1,6 +1,6 @@
 {
   "name": "poe-quick-search",
-  "version": "0.1.1",
+  "version": "1.0.1",
   "private": true,
   "description": "Global hotkey search overlay for PoE 1 and PoE 2 Wiki",
   "main": "src/main/index.js",
