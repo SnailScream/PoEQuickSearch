@@ -5,10 +5,12 @@ const path = require('node:path');
 const {
   app,
   BrowserWindow,
+  dialog,
   globalShortcut,
   ipcMain,
   Menu,
   nativeImage,
+  Notification,
   screen,
   shell,
   Tray,
@@ -16,6 +18,7 @@ const {
 const { searchWiki, getArticle } = require('./wiki');
 const { searchCraft } = require('./craft');
 const { getNinjaLeagues, getNinjaOverview } = require('./ninja');
+const { checkForUpdates } = require('./updates');
 
 const DEFAULT_HOTKEY = 'Alt+Shift+Q';
 const DEFAULT_PINNED = true;
@@ -37,6 +40,9 @@ let currentPinned = DEFAULT_PINNED;
 let currentAutoCenter = DEFAULT_AUTO_CENTER;
 let currentUiLanguage = DEFAULT_UI_LANGUAGE;
 let capturing = false;
+let updateCheckBusy = false;
+let updateAvailable = null;
+let updateNotification = null;
 
 function initialBounds() {
   const area = screen.getPrimaryDisplay().workArea;
@@ -264,6 +270,94 @@ function reloadApp() {
   windowRef.webContents.reloadIgnoringCache();
 }
 
+function buildTrayTemplate() {
+  const template = [
+    {
+      label: 'Check for Updates',
+      enabled: !updateCheckBusy,
+      click: () => checkUpdatesFromTray(),
+    },
+  ];
+
+  if (updateAvailable) {
+    template.push({
+      label: `Open Release ${updateAvailable.version}`,
+      click: () => shell.openExternal(updateAvailable.url),
+    });
+  }
+
+  template.push(
+    { label: 'Reload', click: () => reloadApp() },
+    { type: 'separator' },
+    { label: 'Exit', click: () => app.quit() },
+  );
+  return template;
+}
+
+function refreshTrayMenu() {
+  if (trayRef) trayRef.setContextMenu(Menu.buildFromTemplate(buildTrayTemplate()));
+}
+
+function showUpdateNotification(body, url = null, title = 'PoE Quick Search') {
+  if (!Notification.isSupported()) {
+    const buttons = url ? ['Open release', 'Close'] : ['OK'];
+    dialog
+      .showMessageBox({
+        type: 'info',
+        title,
+        message: title,
+        detail: url ? `${body}\n${url}` : body,
+        buttons,
+        defaultId: 0,
+      })
+      .then(({ response }) => {
+        if (url && response === 0) shell.openExternal(url);
+      });
+    return;
+  }
+
+  const notification = new Notification({ title, body });
+  updateNotification = notification;
+  if (url) notification.on('click', () => shell.openExternal(url));
+  notification.on('close', () => {
+    if (updateNotification === notification) updateNotification = null;
+  });
+  notification.show();
+}
+
+async function checkUpdatesFromTray() {
+  if (updateCheckBusy) return;
+  updateCheckBusy = true;
+  refreshTrayMenu();
+
+  try {
+    const result = await checkForUpdates(app.getVersion());
+    updateAvailable = result.available
+      ? { version: result.latest, url: result.url }
+      : null;
+    refreshTrayMenu();
+
+    if (result.available) {
+      showUpdateNotification(
+        `Доступна версия ${result.latest}. Нажмите, чтобы открыть релиз.`,
+        result.url,
+        'Доступно обновление',
+      );
+    } else {
+      showUpdateNotification('Обновлений нет, версия актуальна');
+    }
+  } catch (error) {
+    showUpdateNotification(
+      `Не удалось проверить обновление: ${error instanceof Error ? error.message : String(error)}`,
+      null,
+      'Проверка обновления',
+    );
+  } finally {
+    updateCheckBusy = false;
+    refreshTrayMenu();
+  }
+}
+
 function createTray() {
   const source = nativeImage.createFromPath(TRAY_ICON);
   const icon = source.isEmpty()
@@ -272,13 +366,7 @@ function createTray() {
 
   trayRef = new Tray(icon);
   trayRef.setToolTip('PoE Quick Search');
-  trayRef.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: 'Reload', click: () => reloadApp() },
-      { type: 'separator' },
-      { label: 'Exit', click: () => app.quit() },
-    ]),
-  );
+  trayRef.setContextMenu(Menu.buildFromTemplate(buildTrayTemplate()));
   trayRef.on('click', toggleWindow);
 }
 
