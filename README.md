@@ -1,47 +1,23 @@
-# PoE Quick Search
+# PoE Quick Search 0.5.0
 
-Desktop overlay app for quick search across PoE 1 / PoE 2 Wiki, Craft of Exile affixes, and poe.ninja prices. Opens with a hotkey and works in a single window.
+## Русский
 
-## What the article card shows
+Настольный оверлей для быстрого поиска по PoE 1 / PoE 2 Wiki и Craft of Exile.
 
-- Title
-- Short description from the Wiki
-- Key infobox fields: rarity, class, base, drop level, etc.
-- Separate `Drop sources` block from the Wiki `Item acquisition` section (`id="Item_acquisition"`)
-- Article section list
+Возможности 0.5.0:
 
-Letter placeholders are used instead of images in results (for example, `D` for `Divine Orb`). Service fields `id`, `size`, `release date`, and `tags` are hidden.
+- Ninja: категория `All` — объединяет все категории экономики, убирает дубликаты и сортирует по цене.
+- Ninja: столбец `Тренд за 7 дней` (`7-Day Trend`).
+- Шапка: кнопки закрепления и настроек перенесены в общую шапку, шапка стала выше.
+- Настройки: кнопка `Reset window positions` для сброса позиций окон.
 
-Clicking a result does **not** open a browser link.
+## English
 
-## Sources
+Desktop overlay for quick search across PoE 1 / PoE 2 Wiki and Craft of Exile.
 
-- PoE 1: `https://www.poewiki.net/w/api.php`
-- PoE 2: `https://www.poe2wiki.net/w/api.php`
-- Craft of Exile PoE 1: `https://www.craftofexile.com/json/data/main/poec_data.json`
-- Craft of Exile PoE 2: `https://www.craftofexile.com/json/poe2/main/poec_data.json`
+Features in 0.5.0:
 
-Uses a descriptive User-Agent `PoEWikiHelper/1.0 (desktop reference app)`. Anubis is not bypassed; a warning is shown if the wiki blocks access.
-
-## Running without the installer
-
-Uses the portable Node.js copy from `tools\node`.
-
-```powershell
-cd C:\Users\Pavel\Downloads\PortableGit\PoEQuickSearch
-.\tools\node\node.exe scripts\dev.js
-```
-
-The script starts Vite on `127.0.0.1:5173` and launches Electron with `VITE_DEV_SERVER_URL`. CDP port `9222` is enabled for debugging.
-
-## Building the installer
-
-App version is `0.1.1`. On Windows, a per-user NSIS installer is built (no admin rights required):
-
-```powershell
-cd C:\Users\Pavel\Downloads\PortableGit\PoEQuickSearch
-$env:PATH = "$PWD\tools\node;$env:PATH"
-.\tools\node\node.exe .\tools\node\node_modules\npm\bin\npm-cli.js run dist
-```
-
-Ready file: `release\PoEQuickSearch-Setup-0.1.1.exe`. The unpacked version for testing is at `release\win-unpacked\PoE Quick Search.exe`. Installer icon: `build\icon.png`; tray icon: `src\main\assets\tray.png`.
+- Ninja: `All` category combines every economy category, deduplicates entries and sorts them by price.
+- Ninja: `7-Day Trend` column.
+- Header: pin and settings controls moved into the header; the header is taller.
+- Settings: `Reset window positions` button to restore window placement.
