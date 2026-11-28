@@ -211,26 +211,157 @@ async function getItemTypes() {
   return itemTypesPromise;
 }
 
-function buildTradeQuery(item, enabledIds, validTypes = null) {
-  const selected = new Set(Array.isArray(enabledIds) ? enabledIds : []);
-  const stats = (item?.mods ?? [])
-    .filter((mod) => selected.has(mod.id) && mod.kind !== 'duplicate')
-    .map((mod) => ({
-      id: mod.id,
-      value: { min: Math.max(1, Math.floor(Number(mod.min) || 0)) },
-    }));
+// Trade 2 uses short slugs for the defensive equipment filters.
+const DEFENCE_TRADE_KEYS = {
+  armour: 'ar',
+  evasion: 'ev',
+  energyShield: 'es',
+  ward: 'ward',
+  // Trade 2 has no separate Runic Ward filter; both use the ward slug.
+  runicWard: 'ward',
+};
 
+function normalizeEquipmentFilterValue(key, value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return null;
+  if (key === 'aps') return Math.floor(number * 100) / 100;
+  if (key === 'crit') return Math.floor(number * 10) / 10;
+  return Math.floor(number);
+}
+
+function buildTradeQuery(
+  item,
+  enabledIds,
+  validTypes = null,
+  valueOverrides = null,
+  includeBaseType = true,
+  filters = null,
+) {
+  const selected = new Set(Array.isArray(enabledIds) ? enabledIds : []);
+  const overrides = valueOverrides && typeof valueOverrides === 'object' ? valueOverrides : null;
+  const stats = [];
+  const seenStatIds = new Set();
+
+  for (const mod of item?.mods ?? []) {
+    const key = mod.key ?? mod.id;
+    const isSelected = selected.has(key);
+    if (!isSelected || mod.kind === 'duplicate') continue;
+
+    const modStats =
+      Array.isArray(mod.stats) && mod.stats.length
+        ? mod.stats
+        : [{ id: mod.statId ?? mod.id, min: mod.min }];
+
+    modStats.forEach((stat, index) => {
+      const statId = stat.id ?? stat.statId;
+      if (!statId || seenStatIds.has(statId)) return;
+      seenStatIds.add(statId);
+
+      const overrideKey = index === 0 ? key : `${key}:${index}`;
+      const override = overrides ? overrides[overrideKey] : undefined;
+      const rawMin = override === undefined || override === null || override === '' ? stat.min : override;
+      const parsed = Number(rawMin);
+      // Negative modifiers are valid in PoE 2, so do not clamp the minimum to 1.
+      const min = Number.isFinite(parsed) ? Math.floor(parsed) : 1;
+      stats.push({
+        id: statId,
+        value: { min },
+      });
+    });
+  }
+
+  const selectedFilters = filters && typeof filters === 'object' ? filters : {};
+  const status = String(selectedFilters.status ?? 'securable').toLowerCase();
   const query = {
-    status: { option: 'securable' },
+    status: {
+      option: ['securable', 'online', 'any'].includes(status) ? status : 'securable',
+    },
     filters: {},
   };
   if (stats.length) query.stats = [{ type: 'and', filters: stats }];
+
+  const typeFilters = {};
+  const miscFilters = {};
+  const selectedRarity = String(selectedFilters.rarity ?? '').toLowerCase();
+  if (['normal', 'magic', 'rare', 'unique'].includes(selectedRarity)) {
+    typeFilters.rarity = { option: selectedRarity };
+  }
+  const rawIlvl = String(selectedFilters.ilvl ?? '').trim();
+  const ilvl = Number(rawIlvl);
+  if (rawIlvl && Number.isFinite(ilvl) && ilvl > 0) {
+    typeFilters.ilvl = { min: Math.floor(ilvl) };
+  }
+  if (selectedFilters.corrupted === true || selectedFilters.corrupted === 'true') {
+    miscFilters.corrupted = { option: 'true' };
+  }
+  if (selectedFilters.twiceCorrupted === true || selectedFilters.twiceCorrupted === 'true') {
+    miscFilters.twice_corrupted = { option: 'true' };
+  }
+
+  const reqFilters = {};
+  const rawRequiredLevel = String(selectedFilters.lvlReq ?? '').trim();
+  const requiredLevel = Number(rawRequiredLevel);
+  if (rawRequiredLevel && Number.isFinite(requiredLevel) && requiredLevel > 0) {
+    reqFilters.lvl = { min: Math.floor(requiredLevel) };
+  }
+
+  const selectedEquipment =
+    selectedFilters.equipment && typeof selectedFilters.equipment === 'object'
+      ? selectedFilters.equipment
+      : {};
+  const properties = item?.properties ?? {};
+  const equipmentValues = {
+    dps: properties.totalDps,
+    pdps: properties.physicalDps,
+    edps: properties.elementalDps,
+    crit: properties.critChance,
+    aps: properties.attacksPerSecond,
+    armour: properties.armour,
+    evasion: properties.evasion,
+    energyShield: properties.energyShield,
+    ward: properties.ward,
+    runicWard: properties.runicWard,
+  };
+  const equipmentFilters = {};
+  for (const [key, fallbackValue] of Object.entries(equipmentValues)) {
+    const selected = selectedEquipment[key];
+    const enabled = selected === true || (selected && typeof selected === 'object' && selected.enabled === true);
+    if (!enabled) continue;
+    const rawValue = selected && typeof selected === 'object' ? selected.value : fallbackValue;
+    const min = normalizeEquipmentFilterValue(key, rawValue);
+    if (min != null) {
+      const tradeKey = DEFENCE_TRADE_KEYS[key] ?? key;
+      const previous = equipmentFilters[tradeKey];
+      equipmentFilters[tradeKey] = previous
+        ? { min: Math.max(previous.min, min) }
+        : { min };
+    }
+  }
+  // Sceptre Spirit is shown in Item Filters and applied automatically.
+  // Wands never get this filter, even if a Spirit line is present.
+  const isSceptre = /sceptres?/i.test(String(item?.itemClass ?? ''));
+  if (isSceptre) {
+    const rawSpirit = String(selectedFilters.spirit ?? '').trim();
+    const spiritValue = rawSpirit !== '' ? rawSpirit : properties.spirit;
+    const spirit = normalizeEquipmentFilterValue('spirit', spiritValue);
+    if (spirit != null) equipmentFilters.spirit = { min: spirit };
+  }
+
+  if (Object.keys(equipmentFilters).length) {
+    query.filters.equipment_filters = { disabled: false, filters: equipmentFilters };
+  }
+
+  if (Object.keys(typeFilters).length) query.filters.type_filters = { filters: typeFilters };
+  if (Object.keys(reqFilters).length) query.filters.req_filters = { filters: reqFilters };
+  if (Object.keys(miscFilters).length) query.filters.misc_filters = { filters: miscFilters };
 
   const rarity = String(item?.rarityGroup ?? item?.rarity ?? '').toLowerCase();
   if (rarity === 'unique' && item?.name) query.name = item.name;
 
   const type = item?.baseType || item?.name;
-  if (type && (!validTypes || validTypes.has(type))) query.type = type;
+  if (type && includeBaseType !== false && (!validTypes || validTypes.has(type))) {
+    query.type = type;
+  }
 
   return { query, sort: { price: 'asc' } };
 }
@@ -258,9 +389,15 @@ function buildTradeUrl(league, searchId) {
   return `${TRADE_ORIGIN}/trade2/search/poe2/${safeLeague}/${safeId}`;
 }
 
-async function searchItem(item, enabledIds) {
-  const { ok, league, error } = await getTradeLeagues();
+async function searchItem(item, enabledIds, valueOverrides, includeBaseType, filters, requestedLeague = null) {
+  const { ok, league: defaultLeague, leagues, error } = await getTradeLeagues();
   if (!ok) throw new Error(error ?? 'Could not load the trade league list.');
+
+  const availableLeagues = new Set(
+    (leagues ?? []).map((entry) => String(entry?.id ?? entry?.text ?? '').trim()).filter(Boolean),
+  );
+  const wantedLeague = String(requestedLeague ?? '').trim();
+  const league = availableLeagues.has(wantedLeague) ? wantedLeague : defaultLeague;
 
   let validTypes = null;
   try {
@@ -269,7 +406,14 @@ async function searchItem(item, enabledIds) {
     // Without the dictionary the type filter is simply omitted.
   }
 
-  const body = buildTradeQuery(item, enabledIds, validTypes);
+  const body = buildTradeQuery(
+    item,
+    enabledIds,
+    validTypes,
+    valueOverrides,
+    includeBaseType,
+    filters,
+  );
   const searchUrl = `${TRADE_ORIGIN}${TRADE_PREFIX}search/${encodeURIComponent(league)}`;
   const search = await requestJson(searchUrl, { method: 'POST', body });
   const searchId = typeof search?.id === 'string' ? search.id : '';

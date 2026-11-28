@@ -195,12 +195,14 @@ async function loadOverview(rawGame, rawLeague, rawCategory, force = false) {
   if (!game) return { ok: false, error: 'Неизвестная игра poe.ninja.' };
 
   const category = typeof rawCategory === 'string' ? rawCategory : '';
-  if (!GAMES[game].categories.has(category)) {
+  if (category !== 'All' && !GAMES[game].categories.has(category)) {
     return { ok: false, error: 'Неизвестная категория poe.ninja.' };
   }
 
   const league = typeof rawLeague === 'string' ? rawLeague.trim() : '';
   if (!league) return { ok: false, error: 'Выберите лигу poe.ninja.' };
+
+  if (category === 'All') return loadAllOverview(game, league, force);
 
   const params = new URLSearchParams({ league, type: category });
   const loaded = await loadCached(
@@ -303,6 +305,50 @@ async function loadOverview(rawGame, rawLeague, rawCategory, force = false) {
     stale: loaded.stale,
     warning: loaded.warning,
     fetchedAt: loaded.fetchedAt,
+  };
+}
+
+async function loadAllOverview(game, league, force = false) {
+  const categories = Array.from(GAMES[game].categories);
+  const settled = await Promise.allSettled(
+    categories.map((category) => loadOverview(game, league, category, force)),
+  );
+  const responses = settled
+    .filter((result) => result.status === 'fulfilled' && result.value?.ok)
+    .map((result) => result.value);
+
+  if (!responses.length) {
+    const firstError = settled.find((result) => result.status === 'rejected')?.reason;
+    return {
+      ok: false,
+      error: firstError?.message ?? 'Не удалось загрузить данные poe.ninja.',
+    };
+  }
+
+  const rowsById = new Map();
+  for (const response of responses) {
+    for (const row of response.rows ?? []) {
+      const key = row.id || row.name;
+      if (!rowsById.has(key)) rowsById.set(key, row);
+    }
+  }
+  const rows = [...rowsById.values()].sort((left, right) => {
+    const leftValue = left.divinePrice ?? left.price;
+    const rightValue = right.divinePrice ?? right.price;
+    return rightValue - leftValue || right.price - left.price;
+  });
+
+  const warnings = [...new Set(responses.map((item) => item.warning).filter(Boolean))];
+  if (settled.length > responses.length) {
+    warnings.push('Не удалось загрузить часть категорий poe.ninja.');
+  }
+
+  return {
+    ...responses[0],
+    category: 'All',
+    rows,
+    stale: responses.some((item) => item.stale),
+    warning: warnings.join(' '),
   };
 }
 

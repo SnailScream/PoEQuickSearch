@@ -37,7 +37,7 @@ body {
 }
 
 .mode-tabs {
-  height: 34px;
+  height: 42px;
   display: flex;
   align-items: stretch;
   gap: 4px;
@@ -59,6 +59,16 @@ body {
   font-size: 10px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
+}
+
+.mode-tabs .pin,
+.mode-tabs .gear {
+  align-self: center;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  margin-left: 4px;
+  font-size: 15px;
 }
 
 .tabs {
@@ -1305,7 +1315,9 @@ body {
 
 .settings {
   position: relative;
-  height: 224px;
+  display: flex;
+  flex-direction: column;
+  height: 262px;
   padding: 14px 16px;
   border-top: 1px solid rgba(181, 136, 62, 0.12);
   background: rgba(0, 0, 0, 0.16);
@@ -1333,8 +1345,26 @@ body {
   font-size: 12px;
 }
 
-.setting-hotkey {
+.setting-actions.setting-hotkey {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
   margin-top: 10px;
+}
+
+.setting-hotkey > span:first-child {
+  justify-self: start;
+}
+
+.setting-hotkey code {
+  justify-self: center;
+}
+
+.hotkey-buttons {
+  display: flex;
+  gap: 8px;
+  justify-self: end;
 }
 
 .setting-row code {
@@ -1373,6 +1403,15 @@ body {
   cursor: default;
 }
 
+.settings-reset {
+  margin-top: auto;
+  padding-bottom: 18px;
+}
+
+.settings-reset button {
+  width: 100%;
+}
+
 .settings-hint {
   margin-top: 12px;
   min-height: 30px;
@@ -1383,20 +1422,6 @@ body {
 .settings-hint.recording {
   color: #f0d595;
   text-shadow: 0 0 10px rgba(214, 169, 78, 0.35);
-}
-
-.setting-check {
-  margin-top: 8px;
-  cursor: pointer;
-}
-
-.setting-check input {
-  -webkit-app-region: no-drag;
-  width: 14px;
-  height: 14px;
-  margin: 0;
-  accent-color: #d6a94e;
-  cursor: pointer;
 }
 
 @keyframes spin {

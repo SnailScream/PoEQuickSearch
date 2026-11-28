@@ -20,13 +20,19 @@ const { searchCraft } = require('./craft');
 const { getNinjaLeagues, getNinjaOverview } = require('./ninja');
 const { checkForUpdates } = require('./updates');
 const { copyItemFromGame, parsePoEItem } = require('./pricecheck');
-const { buildTradeUrl, getStatIndex, searchItem, warmupTradeSession } = require('./trade');
+const {
+  buildTradeUrl,
+  getStatIndex,
+  getTradeLeagues,
+  searchItem,
+  warmupTradeSession,
+} = require('./trade');
 
 const DEFAULT_HOTKEY = 'Alt+Shift+Q';
 const DEFAULT_PRICE_HOTKEY = 'Alt+E';
+const DEFAULT_PRICE_UI_LANGUAGE = 'en';
 const DEFAULT_PRICE_PINNED = true;
 const DEFAULT_PINNED = true;
-const DEFAULT_AUTO_CENTER = true;
 const DEFAULT_UI_LANGUAGE = 'ru';
 const BASE_HEIGHT = 138;
 const MAX_HEIGHT = 640;
@@ -43,8 +49,8 @@ let configPath = null;
 let currentHotkey = DEFAULT_HOTKEY;
 let currentPinned = DEFAULT_PINNED;
 let currentPricePinned = DEFAULT_PRICE_PINNED;
-let currentAutoCenter = DEFAULT_AUTO_CENTER;
 let currentUiLanguage = DEFAULT_UI_LANGUAGE;
+let currentPriceUiLanguage = DEFAULT_PRICE_UI_LANGUAGE;
 let capturing = false;
 let priceBusy = false;
 let priceReady = false;
@@ -68,8 +74,8 @@ function loadConfig() {
   let hotkey = DEFAULT_HOTKEY;
   let pinned = DEFAULT_PINNED;
   let pricePinned = DEFAULT_PRICE_PINNED;
-  let autoCenter = DEFAULT_AUTO_CENTER;
   let uiLanguage = DEFAULT_UI_LANGUAGE;
+  let priceUiLanguage = DEFAULT_PRICE_UI_LANGUAGE;
 
   try {
     const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8'));
@@ -78,15 +84,17 @@ function loadConfig() {
     }
     if (typeof parsed.pinned === 'boolean') pinned = parsed.pinned;
     if (typeof parsed.pricePinned === 'boolean') pricePinned = parsed.pricePinned;
-    if (typeof parsed.autoCenter === 'boolean') autoCenter = parsed.autoCenter;
     if (parsed.uiLanguage === 'en' || parsed.uiLanguage === 'ru') {
       uiLanguage = parsed.uiLanguage;
+    }
+    if (parsed.priceUiLanguage === 'en' || parsed.priceUiLanguage === 'ru') {
+      priceUiLanguage = parsed.priceUiLanguage;
     }
   } catch {
     // first run or unreadable config
   }
 
-  return { hotkey, pinned, pricePinned, autoCenter, uiLanguage };
+  return { hotkey, pinned, pricePinned, uiLanguage, priceUiLanguage };
 }
 
 function saveConfig() {
@@ -99,8 +107,8 @@ function saveConfig() {
           hotkey: currentHotkey,
           pinned: currentPinned,
           pricePinned: currentPricePinned,
-          autoCenter: currentAutoCenter,
           uiLanguage: currentUiLanguage,
+          priceUiLanguage: currentPriceUiLanguage,
         },
         null,
         2,
@@ -193,16 +201,19 @@ function setPricePinned(value) {
   return { ok: true, pricePinned: currentPricePinned };
 }
 
-function setAutoCenter(value) {
-  currentAutoCenter = Boolean(value);
-  saveConfig();
-  return { ok: true, autoCenter: currentAutoCenter };
-}
-
 function setUiLanguage(value) {
   currentUiLanguage = value === 'en' || value === 'ru' ? value : DEFAULT_UI_LANGUAGE;
   saveConfig();
   return { ok: true, uiLanguage: currentUiLanguage };
+}
+
+function setPriceUiLanguage(value) {
+  currentPriceUiLanguage =
+    value === 'en' || value === 'ru' ? value : DEFAULT_PRICE_UI_LANGUAGE;
+  saveConfig();
+  // The price window can stay open while the setting changes in Alt+Shift+Q.
+  sendToPrice('price:settings', { priceUiLanguage: currentPriceUiLanguage });
+  return { ok: true, priceUiLanguage: currentPriceUiLanguage };
 }
 
 function centerWindow() {
@@ -217,6 +228,26 @@ function centerWindow() {
     width: bounds.width,
     height: bounds.height,
   });
+  return true;
+}
+
+function resetWindowPositions() {
+  if (windowRef && !windowRef.isDestroyed()) {
+    const bounds = windowRef.getBounds();
+    const area = screen.getDisplayMatching(bounds).workArea;
+    windowRef.setBounds({
+      ...bounds,
+      x: Math.round(area.x + (area.width - bounds.width) / 2),
+      y: Math.round(area.y + Math.max(90, area.height * 0.14)),
+    });
+  }
+
+  if (priceWindowRef && !priceWindowRef.isDestroyed()) {
+    const bounds = priceWindowRef.getBounds();
+    const area = screen.getDisplayMatching(bounds).workArea;
+    priceWindowRef.setBounds(priceWindowBounds(bounds.width, bounds.height, area));
+  }
+
   return true;
 }
 
@@ -294,11 +325,14 @@ function sendToPrice(channel, payload) {
   priceQueue.push([channel, payload]);
 }
 
-function priceWindowBounds(width, height) {
-  const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+function priceWindowBounds(
+  width,
+  height,
+  area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,
+) {
   return {
-    x: Math.round(area.x + Math.max(0, area.width - width - 24)),
-    y: Math.round(area.y + 24),
+    x: Math.round(area.x + Math.max(0, (area.width - width) / 2)),
+    y: Math.round(area.y + Math.max(0, (area.height - height) / 2)),
     width,
     height,
   };
@@ -307,15 +341,18 @@ function priceWindowBounds(width, height) {
 function createPriceWindow() {
   if (priceWindowRef && !priceWindowRef.isDestroyed()) return;
 
-  const width = 660;
-  const height = 560;
+  // 30% narrower than the original prototype window, full display height.
+  const width = 462;
+  const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  const height = area.height;
   priceReady = false;
 
   priceWindowRef = new BrowserWindow({
-    ...priceWindowBounds(width, height),
+    ...priceWindowBounds(width, height, area),
     frame: false,
     transparent: true,
-    resizable: false,
+    resizable: true,
+    maximizable: false,
     movable: true,
     skipTaskbar: true,
     alwaysOnTop: currentPricePinned,
@@ -329,6 +366,9 @@ function createPriceWindow() {
     },
   });
 
+  // Lock the width while letting the window grow only vertically.
+  priceWindowRef.setMinimumSize(width, 360);
+  priceWindowRef.setMaximumSize(width, height);
   priceWindowRef.setAlwaysOnTop(currentPricePinned, 'screen-saver');
 
   const devUrl = process.env.VITE_DEV_SERVER_URL;
@@ -357,15 +397,24 @@ function showPriceWindow() {
   if (!priceWindowRef || priceWindowRef.isDestroyed()) createPriceWindow();
   if (!priceWindowRef || priceWindowRef.isDestroyed()) return;
 
-  if (!priceWindowRef.isVisible()) {
-    const [width, height] = priceWindowRef.getSize();
-    priceWindowRef.setBounds(priceWindowBounds(width, height));
-  }
+  // Center the window on the cursor display and use its full height every time.
+  const [width] = priceWindowRef.getSize();
+  const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+  priceWindowRef.setMaximumSize(width, area.height);
+  priceWindowRef.setBounds(priceWindowBounds(width, area.height, area));
 
-  // Do not steal focus from the game: Alt+E must work while hovering an item.
   priceWindowRef.setAlwaysOnTop(currentPricePinned, 'screen-saver');
-  priceWindowRef.showInactive();
-  priceWindowRef.moveTop();
+  if (currentPricePinned) {
+    // Pinned is a hover overlay: do not steal focus from the game.
+    priceWindowRef.showInactive();
+    priceWindowRef.moveTop();
+  } else {
+    // Unpinned is a normal window. It has to be activated, otherwise Alt+E
+    // shows it behind the focused game and only the tray can bring it up.
+    priceWindowRef.show();
+    priceWindowRef.focus();
+    priceWindowRef.webContents.focus();
+  }
 }
 
 function hidePriceWindow() {
@@ -557,22 +606,61 @@ ipcMain.handle('settings:get', () => ({
   priceHotkey: DEFAULT_PRICE_HOTKEY,
   pricePinned: currentPricePinned,
   pinned: currentPinned,
-  autoCenter: currentAutoCenter,
   uiLanguage: currentUiLanguage,
+  priceUiLanguage: currentPriceUiLanguage,
 }));
 ipcMain.handle('settings:setPinned', (_event, value) => setPinned(value));
 ipcMain.handle('price:setPinned', (_event, value) => setPricePinned(value));
-ipcMain.handle('settings:setAutoCenter', (_event, value) => setAutoCenter(value));
+ipcMain.handle('price:resize', (_event, height) => {
+  if (!priceWindowRef || priceWindowRef.isDestroyed()) return null;
+  const bounds = priceWindowRef.getBounds();
+  if (height === undefined || height === null) return { height: bounds.height };
+
+  const requested = Number(height);
+  if (!Number.isFinite(requested)) return { height: bounds.height };
+
+  const area = screen.getDisplayMatching(bounds).workArea;
+  const minHeight = 360;
+  const maxHeight = Math.max(minHeight, area.y + area.height - bounds.y);
+  const nextHeight = Math.round(Math.min(Math.max(requested, minHeight), maxHeight));
+  priceWindowRef.setBounds({ ...bounds, height: nextHeight });
+  return { height: nextHeight };
+});
 ipcMain.handle('settings:setUiLanguage', (_event, value) => setUiLanguage(value));
+ipcMain.handle('settings:setPriceUiLanguage', (_event, value) => setPriceUiLanguage(value));
 ipcMain.handle('window:center', () => centerWindow());
+ipcMain.handle('window:resetPositions', () => resetWindowPositions());
 ipcMain.handle('settings:captureStart', () => startCapture());
 ipcMain.handle('settings:captureCancel', () => cancelCapture());
 ipcMain.handle('settings:setHotkey', (_event, value) => setHotkey(value));
 
+ipcMain.handle('price:leagues', async () => {
+  try {
+    const { ok, league, leagues, error } = await getTradeLeagues();
+    if (!ok) return { ok: false, error };
+    const options = (leagues ?? [])
+      .map((entry) => ({
+        id: String(entry?.id ?? entry?.text ?? '').trim(),
+        name: String(entry?.text ?? entry?.id ?? '').trim(),
+      }))
+      .filter((entry) => entry.id);
+    return { ok: true, league, leagues: options };
+  } catch (error) {
+    return { ok: false, error: error?.message ?? String(error) };
+  }
+});
+
 ipcMain.handle('price:search', async (_event, payload) => {
   if (!payload?.item) return { ok: false, error: 'No item was provided.' };
   try {
-    const result = await searchItem(payload.item, payload.enabledIds);
+    const result = await searchItem(
+      payload.item,
+      payload.enabledIds,
+      payload.values,
+      payload.includeBase,
+      payload.filters,
+      payload.league,
+    );
     return { ok: true, ...result };
   } catch (error) {
     return { ok: false, error: error?.message ?? String(error) };
@@ -633,8 +721,8 @@ app.whenReady().then(() => {
   currentHotkey = config.hotkey;
   currentPinned = config.pinned;
   currentPricePinned = config.pricePinned;
-  currentAutoCenter = config.autoCenter;
   currentUiLanguage = config.uiLanguage;
+  currentPriceUiLanguage = config.priceUiLanguage;
 
   createWindow();
   createTray();

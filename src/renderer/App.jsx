@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-const BASE_HEIGHT = 138;
-const SETTINGS_HEIGHT = 224;
+const BASE_HEIGHT = 146;
+const SETTINGS_HEIGHT = 262;
 const DETAIL_HEIGHT = 436;
 const DETAIL_LOADING_HEIGHT = 120;
 const CRAFT_HEIGHT = 436;
@@ -18,7 +18,7 @@ const DEFAULT_NINJA_GAME = 'poe2';
 const DEFAULT_NINJA_CATEGORY = 'Currency';
 const DEFAULT_NINJA_LANG = 'en';
 const DEFAULT_UI_LANGUAGE = 'ru';
-const DEFAULT_AUTO_CENTER = true;
+const DEFAULT_PRICE_UI_LANGUAGE = 'en';
 const SESSION_KEY = 'poe-quick-search:session';
 const MODIFIER_KEYS = new Set(['Control', 'Alt', 'Shift', 'Meta']);
 
@@ -64,7 +64,7 @@ const UI_TEXT = {
     item: 'Предмет',
     price: 'Цена',
     chart: 'График',
-    trend: 'Тренд',
+    trend: 'Тренд за 7 дней',
     loadingNinja: 'Загружаем данные poe.ninja…',
     ninjaFootnote: 'Цены poe.ninja — оценка сообщества, не официальные данные GGG.',
     back: 'Назад к результатам',
@@ -78,10 +78,11 @@ const UI_TEXT = {
     cancel: 'Отмена',
     change: 'Изменить…',
     reset: 'Сбросить',
+    resetWindows: 'Сбросить положение окон',
     captureHint: 'Нажмите сочетание… Esc — отмена',
     hotkeyHint: 'Например: Alt+Shift+Q, Ctrl+Alt+K',
-    autoCenter: 'Центрировать окно при смене Wiki / Craft',
     uiLanguage: 'Язык интерфейса',
+    priceUiLanguage: 'Язык интерфейса прайсчекера',
     tier: 'Тир',
     weight: 'Вес',
     values: 'Значения',
@@ -123,7 +124,7 @@ const UI_TEXT = {
     item: 'Item',
     price: 'Price',
     chart: 'Chart',
-    trend: 'Trend',
+    trend: '7-Day Trend',
     loadingNinja: 'Loading poe.ninja data…',
     ninjaFootnote: 'poe.ninja prices are a community estimate, not official GGG data.',
     back: 'Back to results',
@@ -137,10 +138,11 @@ const UI_TEXT = {
     cancel: 'Cancel',
     change: 'Change…',
     reset: 'Reset',
+    resetWindows: 'Reset window positions',
     captureHint: 'Press a shortcut… Esc to cancel',
     hotkeyHint: 'For example: Alt+Shift+Q, Ctrl+Alt+K',
-    autoCenter: 'Center window when switching Wiki / Craft',
     uiLanguage: 'Interface language',
+    priceUiLanguage: 'Price checker interface language',
     tier: 'Tier',
     weight: 'Weight',
     values: 'Values',
@@ -150,6 +152,8 @@ const UI_TEXT = {
 
 const API_TEXT_EN = new Map([
   ['Запись отменена.', 'Recording cancelled.'],
+  ['Положение окон сброшено.', 'Window positions reset.'],
+  ['Не удалось сбросить положение окон.', 'Could not reset window positions.'],
   ['Горячая клавиша: ', 'Hotkey: '],
   ['Не удалось обновить сочетание.', 'Could not update the shortcut.'],
   ['Пустая комбинация.', 'Empty shortcut.'],
@@ -254,6 +258,7 @@ const NINJA_LANGS = [
 
 const NINJA_CATEGORIES = {
   poe1: [
+    { id: 'All', label: 'All' },
     { id: 'Currency', label: 'Currency' },
     { id: 'Fragment', label: 'Fragments' },
     { id: 'Runegraft', label: 'Runegrafts' },
@@ -273,6 +278,7 @@ const NINJA_CATEGORIES = {
     { id: 'Essence', label: 'Essences' },
   ],
   poe2: [
+    { id: 'All', label: 'All' },
     { id: 'Currency', label: 'Currency' },
     { id: 'Fragments', label: 'Fragments' },
     { id: 'Abyss', label: 'Abyssal Bones' },
@@ -852,8 +858,8 @@ export default function App() {
   const [detailError, setDetailError] = useState('');
   const [hotkey, setHotkey] = useState(DEFAULT_HOTKEY);
   const [pinned, setPinned] = useState(true);
-  const [autoCenter, setAutoCenter] = useState(DEFAULT_AUTO_CENTER);
   const [uiLanguage, setUiLanguage] = useState(DEFAULT_UI_LANGUAGE);
+  const [priceUiLanguage, setPriceUiLanguage] = useState(DEFAULT_PRICE_UI_LANGUAGE);
   const [showSettings, setShowSettings] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState('');
@@ -1117,6 +1123,15 @@ export default function App() {
     await commitHotkey(DEFAULT_HOTKEY);
   }, [commitHotkey]);
 
+  const resetWindowPositions = useCallback(async () => {
+    try {
+      await window.wikiApi.resetWindowPositions();
+      setSettingsMessage('Положение окон сброшено.');
+    } catch {
+      setSettingsMessage('Не удалось сбросить положение окон.');
+    }
+  }, []);
+
   const startCapture = useCallback(async () => {
     setSettingsMessage('');
     await window.wikiApi.captureStart();
@@ -1134,16 +1149,6 @@ export default function App() {
     }
   }, [pinned]);
 
-  const changeAutoCenter = useCallback(async (enabled) => {
-    setAutoCenter(enabled);
-    try {
-      const response = await window.wikiApi.setAutoCenter(enabled);
-      if (response?.ok) setAutoCenter(Boolean(response.autoCenter));
-    } catch {
-      setAutoCenter(!enabled);
-    }
-  }, []);
-
   const changeUiLanguage = useCallback(
     async (nextLanguage) => {
       const language = detectUiLanguage(nextLanguage);
@@ -1157,6 +1162,23 @@ export default function App() {
       }
     },
     [uiLanguage],
+  );
+
+  const changePriceUiLanguage = useCallback(
+    async (nextLanguage) => {
+      const language = detectUiLanguage(nextLanguage);
+      if (language === priceUiLanguage) return;
+      setPriceUiLanguage(language);
+      try {
+        const response = await window.wikiApi.setPriceUiLanguage(language);
+        if (response?.priceUiLanguage) {
+          setPriceUiLanguage(detectUiLanguage(response.priceUiLanguage));
+        }
+      } catch {
+        // keep the local choice if the setting cannot be saved
+      }
+    },
+    [priceUiLanguage],
   );
 
   const chooseBase = useCallback((name) => {
@@ -1212,8 +1234,10 @@ export default function App() {
       .then((settings) => {
         if (settings?.hotkey) setHotkey(settings.hotkey);
         if (typeof settings?.pinned === 'boolean') setPinned(settings.pinned);
-        if (typeof settings?.autoCenter === 'boolean') setAutoCenter(settings.autoCenter);
         if (settings?.uiLanguage) setUiLanguage(detectUiLanguage(settings.uiLanguage));
+        if (settings?.priceUiLanguage) {
+          setPriceUiLanguage(detectUiLanguage(settings.priceUiLanguage));
+        }
       })
       .catch(() => {});
   }, []);
@@ -1507,7 +1531,6 @@ export default function App() {
     const previousMode = previousModeRef.current;
     if (previousMode === mode) return undefined;
     previousModeRef.current = mode;
-    if (!autoCenter) return undefined;
 
     const searchCraftSwitch =
       (previousMode === 'search' && mode === 'craft') ||
@@ -1518,7 +1541,7 @@ export default function App() {
       window.wikiApi.center().catch(() => {});
     }, 120);
     return () => clearTimeout(timer);
-  }, [mode, autoCenter]);
+  }, [mode]);
 
   useEffect(() => {
     if (mode !== 'craft') {
@@ -1739,6 +1762,36 @@ export default function App() {
           </button>
         ))}
         <span className="mode-note">PoE Quick Search</span>
+        <button
+          className={`pin ${pinned ? 'active' : ''}`}
+          onClick={togglePinned}
+          aria-label={pinned ? t('unpin') : t('pin')}
+          aria-pressed={pinned}
+          title={pinned ? t('pinnedTitle') : t('pin')}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="15"
+            height="15"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 17v5" />
+            <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+          </svg>
+        </button>
+        <button
+          className={`gear ${showSettings ? 'active' : ''}`}
+          onClick={toggleSettings}
+          aria-label={t('settings')}
+          title={t('settings')}
+        >
+          ⚙
+        </button>
       </div>
 
       <div className="tabs" role="tablist" aria-label={t('searchSource')}>
@@ -1839,36 +1892,6 @@ export default function App() {
             ×
           </button>
         )}
-        <button
-          className={`pin ${pinned ? 'active' : ''}`}
-          onClick={togglePinned}
-          aria-label={pinned ? t('unpin') : t('pin')}
-          aria-pressed={pinned}
-          title={pinned ? t('pinnedTitle') : t('pin')}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            width="15"
-            height="15"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M12 17v5" />
-            <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
-          </svg>
-        </button>
-        <button
-          className={`gear ${showSettings ? 'active' : ''}`}
-          onClick={toggleSettings}
-          aria-label={t('settings')}
-          title={t('settings')}
-        >
-          ⚙
-        </button>
       </div>
 
       {showResults && (
@@ -2279,31 +2302,45 @@ export default function App() {
               ))}
             </div>
           </div>
-          <div className="setting-row setting-hotkey">
+          <div className="setting-row">
+            <span>{t('priceUiLanguage')}</span>
+            <div className="lang-tabs" role="tablist" aria-label={t('priceUiLanguage')}>
+              {UI_LANGUAGES.map((item) => (
+                <button
+                  key={item.id}
+                  className={`lang-tab ${priceUiLanguage === item.id ? 'active' : ''}`}
+                  onClick={() => changePriceUiLanguage(item.id)}
+                  role="tab"
+                  aria-selected={priceUiLanguage === item.id}
+                  title={`${t('priceUiLanguage')}: ${item.label}`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="setting-row setting-actions setting-hotkey">
             <span>{t('hotkey')}</span>
             <code>{hotkey}</code>
-          </div>
-          <div className="setting-actions">
-            <button onClick={capturing ? cancelCapture : startCapture}>
-              {capturing ? t('cancel') : t('change')}
-            </button>
-            <button onClick={resetHotkey} disabled={capturing}>
-              {t('reset')}
-            </button>
+            <span className="hotkey-buttons">
+              <button onClick={capturing ? cancelCapture : startCapture}>
+                {capturing ? t('cancel') : t('change')}
+              </button>
+              <button onClick={resetHotkey} disabled={capturing}>
+                {t('reset')}
+              </button>
+            </span>
           </div>
           <div className={`settings-hint ${capturing ? 'recording' : ''}`}>
             {capturing
               ? t('captureHint')
               : localizeApiText(settingsMessage, uiLanguage) || t('hotkeyHint')}
           </div>
-          <label className="setting-row setting-check">
-            <span>{t('autoCenter')}</span>
-            <input
-              type="checkbox"
-              checked={autoCenter}
-              onChange={(event) => changeAutoCenter(event.target.checked)}
-            />
-          </label>
+          <div className="setting-actions settings-reset">
+            <button onClick={resetWindowPositions} disabled={capturing}>
+              {t('resetWindows')}
+            </button>
+          </div>
           <div className="settings-brand settings-brand-left">
             {'Unofficial PoEWiki & Craft Of Exile Overlay'}
           </div>
