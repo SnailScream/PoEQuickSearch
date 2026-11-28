@@ -273,6 +273,9 @@ function createWindow() {
   });
 
   windowRef.setAlwaysOnTop(currentPinned, 'floating');
+  // Re-assert after creation: focusing the window can otherwise bring back a
+  // taskbar button on Windows even though skipTaskbar was set in the options.
+  windowRef.setSkipTaskbar(true);
 
   const devUrl = process.env.VITE_DEV_SERVER_URL;
   if (devUrl) {
@@ -301,9 +304,11 @@ function createWindow() {
 
 function showWindow() {
   if (!windowRef) createWindow();
+  windowRef?.setSkipTaskbar(true);
   windowRef?.show();
   windowRef?.focus();
   windowRef?.webContents.focus();
+  windowRef?.setSkipTaskbar(true);
 }
 
 function hideWindow() {
@@ -370,6 +375,7 @@ function createPriceWindow() {
   priceWindowRef.setMinimumSize(width, 360);
   priceWindowRef.setMaximumSize(width, height);
   priceWindowRef.setAlwaysOnTop(currentPricePinned, 'screen-saver');
+  priceWindowRef.setSkipTaskbar(true);
 
   const devUrl = process.env.VITE_DEV_SERVER_URL;
   if (devUrl) {
@@ -396,6 +402,7 @@ function createPriceWindow() {
 function showPriceWindow() {
   if (!priceWindowRef || priceWindowRef.isDestroyed()) createPriceWindow();
   if (!priceWindowRef || priceWindowRef.isDestroyed()) return;
+  priceWindowRef.setSkipTaskbar(true);
 
   // Center the window on the cursor display and use its full height every time.
   const [width] = priceWindowRef.getSize();
@@ -414,6 +421,7 @@ function showPriceWindow() {
     priceWindowRef.show();
     priceWindowRef.focus();
     priceWindowRef.webContents.focus();
+    priceWindowRef.setSkipTaskbar(true);
   }
 }
 

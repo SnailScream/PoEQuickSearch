@@ -48,6 +48,7 @@ const UI_TEXT = {
     pin: 'Закрепить окно поверх других',
     pinnedTitle: 'Окно закреплено поверх других — нажмите, чтобы открепить',
     settings: 'Настройки',
+    close: 'Закрыть окно',
     searchingWiki: 'Ищу по выбранной вики…',
     nothingFound: 'Ничего не найдено',
     loadingCraft: 'Загружаю базы Craft of Exile…',
@@ -108,6 +109,7 @@ const UI_TEXT = {
     pin: 'Keep window on top',
     pinnedTitle: 'Window is pinned on top — click to unpin',
     settings: 'Settings',
+    close: 'Close window',
     searchingWiki: 'Searching the selected wiki…',
     nothingFound: 'Nothing found',
     loadingCraft: 'Loading Craft of Exile bases…',
@@ -1791,6 +1793,14 @@ export default function App() {
           title={t('settings')}
         >
           ⚙
+        </button>
+        <button
+          className="close"
+          onClick={hide}
+          aria-label={t('close')}
+          title={t('close')}
+        >
+          ×
         </button>
       </div>
 

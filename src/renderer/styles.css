@@ -62,13 +62,22 @@ body {
 }
 
 .mode-tabs .pin,
-.mode-tabs .gear {
+.mode-tabs .gear,
+.mode-tabs .close {
   align-self: center;
   flex: 0 0 26px;
   width: 26px;
   height: 26px;
   margin-left: 4px;
+}
+
+.mode-tabs .pin,
+.mode-tabs .gear {
   font-size: 15px;
+}
+
+.mode-tabs .close {
+  font-size: 19px;
 }
 
 .tabs {
@@ -193,6 +202,7 @@ body {
 .clear,
 .gear,
 .pin,
+.close,
 .row,
 .back,
 .open-site,
@@ -203,7 +213,8 @@ body {
 
 .clear,
 .gear,
-.pin {
+.pin,
+.close {
   width: 28px;
   height: 28px;
   border: 0;
@@ -218,15 +229,27 @@ body {
 .gear:hover,
 .gear.active,
 .pin:hover,
-.pin.active {
+.pin.active,
+.close:hover {
   background: rgba(214, 169, 78, 0.16);
   color: #f0d595;
 }
 
-.pin {
+.pin,
+.close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+.close {
+  font-size: 19px;
+  line-height: 1;
+}
+
+.close:hover {
+  background: rgba(214, 86, 86, 0.18);
+  color: #f2a7a7;
 }
 
 .pin:not(.active) {

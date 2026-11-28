@@ -267,6 +267,14 @@
   box-shadow: inset 0 0 0 1px var(--rarity-border);
 }
 
+.price-base-filter.base-class span {
+  color: #9ec6ff;
+}
+
+.price-base-filter.base-off span {
+  opacity: 0.85;
+}
+
 .price-loading {
   position: absolute;
   right: 0;
@@ -574,6 +582,17 @@
   transform: rotate(90deg);
 }
 
+/* Bigger arrows without affecting the size of the menu rows. */
+.price-filter-menu > .price-section-toggle .price-section-chevron,
+.price-pseudo-toggle .price-section-chevron {
+  transform: scale(2);
+}
+
+.price-filter-menu > .price-section-toggle[aria-expanded='true'] .price-section-chevron,
+.price-pseudo-toggle[aria-expanded='true'] .price-section-chevron {
+  transform: rotate(90deg) scale(2);
+}
+
 .price-affix-all {
   color: #d6c07a;
   cursor: pointer;
@@ -687,6 +706,11 @@
 
 .price-mod.mod-fractured:hover {
   background: linear-gradient(90deg, rgba(210, 210, 210, 0.3), rgba(80, 80, 80, 0.1));
+}
+
+.price-mod.mod-fractured.mod-off .price-mod-text,
+.price-mod.mod-fractured.mod-off .price-affix-kind {
+  opacity: 0.55;
 }
 
 .price-mod.mod-corruption {
@@ -863,6 +887,83 @@
 .price-mod-value:focus {
   outline: none;
   border-color: rgba(214, 169, 78, 0.75);
+}
+
+.price-pseudo {
+  margin-top: 5px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(181, 136, 62, 0.18);
+}
+
+.price-pseudo-toggle {
+  position: relative;
+  justify-content: center;
+  min-height: 10px;
+  margin-bottom: 2px;
+  font-size: 9px;
+  line-height: 10px;
+}
+
+.price-pseudo-toggle .price-section-chevron {
+  position: absolute;
+  left: 0;
+  font-size: 7px;
+}
+
+.price-pseudo-toggle small {
+  position: absolute;
+  right: 0;
+  margin-left: 0;
+  font-size: 8px;
+}
+
+.price-pseudo-title {
+  text-align: center;
+}
+
+.price-pseudo-list {
+  margin-top: 4px;
+}
+
+.price-mod.price-pseudo-mod {
+  padding: 2px 6px;
+  background: transparent;
+  color: #8a8a8a;
+  font-size: 9px;
+}
+
+.price-mod.price-pseudo-mod:hover {
+  background: transparent;
+  color: #a0a0a0;
+}
+
+.price-mod.price-pseudo-mod.mod-off {
+  opacity: 0.5;
+}
+
+.price-mod.price-pseudo-mod .price-affix-kind.pseudo {
+  min-width: 34px;
+  background: transparent;
+  color: #8a8a8a;
+  font-size: 7px;
+  cursor: help;
+}
+
+.price-mod.price-pseudo-mod .price-mod-text {
+  text-decoration-line: underline;
+  text-decoration-style: solid;
+  text-decoration-color: rgba(138, 138, 138, 0.85);
+  text-underline-offset: 2px;
+}
+
+.price-mod.is-folded .price-mod-text,
+.price-mod.is-folded .price-affix-kind {
+  opacity: 0.5;
+}
+
+.price-mod.is-folded {
+  border-left: 2px solid rgba(88, 174, 153, 0.5);
+  padding-left: 4px;
 }
 
 .price-search-row {

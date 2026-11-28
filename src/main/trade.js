@@ -16,6 +16,91 @@ const MIN_REQUEST_GAP_MS = 1200;
 const REQUEST_TIMEOUT_MS = 30000;
 const MAX_LISTINGS = 10;
 
+// IDs from /api/trade2/data/filters -> type_filters -> category.
+// Trade uses nested category ids, so "Amulets" maps to accessory.amulet
+// rather than the broader accessory group.
+const ITEM_CLASS_CATEGORY_RULES = [
+  [/^amulets?$/i, 'accessory.amulet'],
+  [/^rings?$/i, 'accessory.ring'],
+  [/^belts?$/i, 'accessory.belt'],
+  [/^accessor(?:y|ies)$/i, 'accessory'],
+  [/^unarmed$/i, 'weapon.unarmed'],
+  [/^claws?$/i, 'weapon.claw'],
+  [/^daggers?$/i, 'weapon.dagger'],
+  [/^(?:one[- ]hand(?:ed)? )?swords?$/i, 'weapon.onesword'],
+  [/^(?:two[- ]hand(?:ed)? )?swords?$/i, 'weapon.twosword'],
+  [/^(?:one[- ]hand(?:ed)? )?axes?$/i, 'weapon.oneaxe'],
+  [/^(?:two[- ]hand(?:ed)? )?axes?$/i, 'weapon.twoaxe'],
+  [/^(?:one[- ]hand(?:ed)? )?maces?$/i, 'weapon.onemace'],
+  [/^(?:two[- ]hand(?:ed)? )?maces?$/i, 'weapon.twomace'],
+  [/^spears?$/i, 'weapon.spear'],
+  [/^flails?$/i, 'weapon.flail'],
+  [/^(?:quarterstaffs?|warstaffs?)$/i, 'weapon.warstaff'],
+  [/^talismans?$/i, 'weapon.talisman'],
+  [/^bows?$/i, 'weapon.bow'],
+  [/^crossbows?$/i, 'weapon.crossbow'],
+  [/^wands?$/i, 'weapon.wand'],
+  [/^scept(?:re|er)s?$/i, 'weapon.sceptre'],
+  [/^(?:staves|staffs?)$/i, 'weapon.staff'],
+  [/^fishing rods?$/i, 'weapon.rod'],
+  [/^weapons?$/i, 'weapon'],
+  [/^helmets?$/i, 'armour.helmet'],
+  [/^body armou?rs?$/i, 'armour.chest'],
+  [/^gloves?$/i, 'armour.gloves'],
+  [/^boots?$/i, 'armour.boots'],
+  [/^quivers?$/i, 'armour.quiver'],
+  [/^shields?$/i, 'armour.shield'],
+  [/^focus(?:es)?$/i, 'armour.focus'],
+  [/^bucklers?$/i, 'armour.buckler'],
+  [/^armou?rs?$/i, 'armour'],
+  [/^skill gems?$/i, 'gem.activegem'],
+  [/^support gems?$/i, 'gem.supportgem'],
+  [/^meta gems?$/i, 'gem.metagem'],
+  [/^gems?$/i, 'gem'],
+  [/^abyss jewels?$|^jewels?$/i, 'jewel'],
+  [/^life flasks?$/i, 'flask.life'],
+  [/^mana flasks?$/i, 'flask.mana'],
+  [/^charms?$/i, 'flask.charm'],
+  [/^flasks?$/i, 'flask'],
+  [/^waystones?$/i, 'map.waystone'],
+  [/^tablets?$/i, 'map.tablet'],
+  [/^map fragments?$/i, 'map.fragment'],
+  [/^logbooks?$/i, 'map.logbook'],
+  [/^breachstones?$/i, 'map.breachstone'],
+  [/^barya$/i, 'map.barya'],
+  [/^pinnacle keys?$/i, 'map.bosskey'],
+  [/^ultimatum keys?$/i, 'map.ultimatum'],
+  [/^maps?$/i, 'map'],
+  [/^divination cards?$/i, 'card'],
+  [/^relics?$/i, 'sanctum.relic'],
+  [/^omens?$/i, 'currency.omen'],
+  [/^runes?$/i, 'currency.rune'],
+  [/^soul cores?$/i, 'currency.soulcore'],
+  [/^idols?$/i, 'currency.idol'],
+  [/^augments?$/i, 'currency.socketable'],
+  [/^currency$/i, 'currency'],
+  // Broad fallbacks for unexpected class wording.
+  [/(amulet|ring|belt|accessor)/i, 'accessory'],
+  [/(bow|crossbow|dagger|axe|mace|sword|sceptre|staff|stave|wand|spear|flail|weapon|talisman)/i, 'weapon'],
+  [/(armour|armor|helmet|glove|boot|shield|focus|buckler|quiver)/i, 'armour'],
+  [/gem/i, 'gem'],
+  [/jewel/i, 'jewel'],
+  [/flask/i, 'flask'],
+  [/map|waystone|tablet/i, 'map'],
+  [/card/i, 'card'],
+  [/relic/i, 'sanctum.relic'],
+  [/omen|rune|soul core|idol|augment|currency/i, 'currency'],
+];
+
+function tradeCategoryForItemClass(itemClass) {
+  const value = String(itemClass ?? '').toLowerCase();
+  if (!value) return null;
+  for (const [pattern, category] of ITEM_CLASS_CATEGORY_RULES) {
+    if (pattern.test(value)) return category;
+  }
+  return null;
+}
+
 const cache = new Map();
 let lastRequestAt = 0;
 let statIndexPromise = null;
@@ -237,15 +322,34 @@ function buildTradeQuery(
   includeBaseType = true,
   filters = null,
 ) {
-  const selected = new Set(Array.isArray(enabledIds) ? enabledIds : []);
+  const selected = new Map();
+  const selectedPseudoStats = [];
+  for (const entry of Array.isArray(enabledIds) ? enabledIds : []) {
+    if (
+      entry &&
+      typeof entry === 'object' &&
+      entry.pseudo === true &&
+      typeof entry.statId === 'string'
+    ) {
+      selectedPseudoStats.push(entry);
+    } else if (typeof entry === 'string') {
+      selected.set(entry, { variant: null, exclude: new Set() });
+    } else if (entry && typeof entry === 'object' && entry.key) {
+      selected.set(entry.key, {
+        variant: entry.variant ?? null,
+        exclude: new Set(Array.isArray(entry.excludeStatIds) ? entry.excludeStatIds : []),
+      });
+    }
+  }
   const overrides = valueOverrides && typeof valueOverrides === 'object' ? valueOverrides : null;
   const stats = [];
   const seenStatIds = new Set();
 
   for (const mod of item?.mods ?? []) {
     const key = mod.key ?? mod.id;
-    const isSelected = selected.has(key);
-    if (!isSelected || mod.kind === 'duplicate') continue;
+    const selection = selected.get(key);
+    if (!selection || mod.kind === 'duplicate') continue;
+    const { variant, exclude } = selection;
 
     const modStats =
       Array.isArray(mod.stats) && mod.stats.length
@@ -253,8 +357,14 @@ function buildTradeQuery(
         : [{ id: mod.statId ?? mod.id, min: mod.min }];
 
     modStats.forEach((stat, index) => {
-      const statId = stat.id ?? stat.statId;
-      if (!statId || seenStatIds.has(statId)) return;
+      let statId = stat.id ?? stat.statId;
+      const originalStatId = statId;
+      // A fractured modifier can be searched as a regular affix. Trade keeps
+      // both stat ids under the same numeric suffix.
+      if (variant === 'explicit' && typeof statId === 'string') {
+        statId = statId.replace(/^fractured\./, 'explicit.');
+      }
+      if (!statId || seenStatIds.has(statId) || exclude.has(originalStatId)) return;
       seenStatIds.add(statId);
 
       const overrideKey = index === 0 ? key : `${key}:${index}`;
@@ -268,6 +378,20 @@ function buildTradeQuery(
         value: { min },
       });
     });
+  }
+
+  // Pseudo stats are already aggregated by the renderer from the item's
+  // resistance and life modifiers (including implicits), so they are appended
+  // as-is. Their contributor stats are excluded per stat in selectedModEntries
+  // so a multi-stat modifier keeps its unrelated rolls in the query.
+  for (const pseudo of selectedPseudoStats) {
+    if (!pseudo.statId || seenStatIds.has(pseudo.statId)) continue;
+    const override = overrides ? overrides[pseudo.key] : undefined;
+    const rawMin = override === undefined || override === null || override === '' ? pseudo.min : override;
+    const parsed = Number(rawMin);
+    const min = Number.isFinite(parsed) ? Math.floor(parsed) : 0;
+    seenStatIds.add(pseudo.statId);
+    stats.push({ id: pseudo.statId, value: { min } });
   }
 
   const selectedFilters = filters && typeof filters === 'object' ? filters : {};
@@ -351,6 +475,11 @@ function buildTradeQuery(
     query.filters.equipment_filters = { disabled: false, filters: equipmentFilters };
   }
 
+  if (includeBaseType === 'class') {
+    const category = tradeCategoryForItemClass(item?.itemClass);
+    if (category) typeFilters.category = { option: category };
+  }
+
   if (Object.keys(typeFilters).length) query.filters.type_filters = { filters: typeFilters };
   if (Object.keys(reqFilters).length) query.filters.req_filters = { filters: reqFilters };
   if (Object.keys(miscFilters).length) query.filters.misc_filters = { filters: miscFilters };
@@ -359,7 +488,11 @@ function buildTradeQuery(
   if (rarity === 'unique' && item?.name) query.name = item.name;
 
   const type = item?.baseType || item?.name;
-  if (type && includeBaseType !== false && (!validTypes || validTypes.has(type))) {
+  if (
+    type &&
+    (includeBaseType === true || includeBaseType === 'base') &&
+    (!validTypes || validTypes.has(type))
+  ) {
     query.type = type;
   }
 

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import './styles.css';
 import './price.css';
+import { buildPseudoMods } from './pseudo.mjs';
 
 const DEFAULT_PRICE_HOTKEY = 'Alt+E';
 const DEFAULT_PRICE_UI_LANGUAGE = 'en';
@@ -82,6 +83,9 @@ const SOURCE_LABELS = {
   desecrated: 'Desecrated',
   veiled: 'Veiled',
   augmented: 'Augmented',
+  prefix: 'Prefix',
+  suffix: 'Suffix',
+  explicit: 'Explicit',
 };
 
 // Item data, stat names and trade slugs stay in English; only UI chrome is translated.
@@ -101,8 +105,14 @@ const PRICE_TEXT = {
     loading: 'Loading…',
     includeBaseTitle: 'Include this base type in the Trade query',
     includeUniqueTitle: 'Include this unique item in the Trade query',
+    includeClassTitle: 'Search by item class instead of the base type',
+    baseModeTitle: 'Click to search by item class; click again to disable the base filter',
+    baseModeAria: 'Item base search mode',
+    baseState: 'Base type',
+    classState: 'Item class',
     searchByBaseAria: 'Search by base',
     searchByItemAria: 'Search by item',
+    searchByClassAria: 'Search by item class',
     corrupted: 'Corrupted',
     twiceCorrupted: 'Twice Corrupted',
     unidentified: 'Unidentified',
@@ -143,6 +153,17 @@ const PRICE_TEXT = {
     allAffixesAria: 'Toggle all prefixes and suffixes',
     allAffixes: 'All Prefixes & Suffixes',
     includeModAria: 'Include',
+    fracturedModeTitle:
+      'Click to search as a regular affix; click again to exclude the modifier',
+    fracturedModeAria: 'Search mode for fractured modifier',
+    fracturedState: 'Fractured',
+    explicitState: 'Regular',
+    pseudo: 'Pseudo',
+    pseudoToggleTitle: 'Fold these modifiers into one Trade pseudo stat',
+    pseudoSources: 'Combined from',
+    pseudoFolded: 'Folded into Pseudo',
+    pseudoAria: 'Pseudo modifier',
+    pseudoValueAria: 'Minimum pseudo value for',
     rollRangeTitle: 'Rolled range',
     minValueTitle: 'Minimum value used in the search',
     minValueAria: 'Minimum value for',
@@ -184,8 +205,14 @@ const PRICE_TEXT = {
     loading: 'Загрузка…',
     includeBaseTitle: 'Добавить этот тип базы в запрос Trade',
     includeUniqueTitle: 'Добавить этот уникальный предмет в запрос Trade',
+    includeClassTitle: 'Искать по классу предмета вместо типа базы',
+    baseModeTitle: 'Нажмите, чтобы искать по классу предмета; ещё раз — чтобы отключить фильтр базы',
+    baseModeAria: 'Режим поиска по базе предмета',
+    baseState: 'Тип базы',
+    classState: 'Класс предмета',
     searchByBaseAria: 'Искать по базе',
     searchByItemAria: 'Искать по предмету',
+    searchByClassAria: 'Искать по классу предмета',
     corrupted: 'Осквернён',
     twiceCorrupted: 'Дважды осквернён',
     unidentified: 'Неопознан',
@@ -226,6 +253,17 @@ const PRICE_TEXT = {
     allAffixesAria: 'Переключить все префиксы и суффиксы',
     allAffixes: 'Все префиксы и суффиксы',
     includeModAria: 'Учитывать',
+    fracturedModeTitle:
+      'Нажмите, чтобы искать как обычный аффикс; ещё раз — чтобы исключить модификатор',
+    fracturedModeAria: 'Режим поиска раздробленного модификатора',
+    fracturedState: 'Раздробленный',
+    explicitState: 'Обычный',
+    pseudo: 'Pseudo',
+    pseudoToggleTitle: 'Объединить эти модификаторы в один pseudo-стат Trade',
+    pseudoSources: 'Сложение из',
+    pseudoFolded: 'Свёрнуто в Pseudo',
+    pseudoAria: 'Pseudo-модификатор',
+    pseudoValueAria: 'Минимальное pseudo-значение для',
     rollRangeTitle: 'Диапазон',
     minValueTitle: 'Минимальное значение в поиске',
     minValueAria: 'Минимальное значение для',
@@ -365,6 +403,50 @@ function modKey(mod) {
   return mod.key ?? mod.id;
 }
 
+function modStatsOf(mod) {
+  return Array.isArray(mod?.stats) && mod.stats.length
+    ? mod.stats
+    : [{ id: mod?.statId ?? mod?.id, min: mod?.min }];
+}
+
+function statKeyOf(stat) {
+  return stat?.id ?? stat?.statId;
+}
+
+const FRACTURED_VARIANT = 'fractured';
+const EXPLICIT_VARIANT = 'explicit';
+const BASE_VARIANT_OFF = null;
+const BASE_VARIANT_BASE = 'base';
+const BASE_VARIANT_CLASS = 'class';
+
+function isFracturedMod(mod) {
+  return mod?.source === 'fractured';
+}
+
+function selectedModEntries(item, enabled, foldedStatIds = new Set()) {
+  return (item?.mods ?? [])
+    .filter((mod) => Boolean(enabled[modKey(mod)]))
+    .map((mod) => {
+      const key = modKey(mod);
+      const state = enabled[key];
+      const allStats = modStatsOf(mod);
+      const excludeStatIds = allStats
+        .map(statKeyOf)
+        .filter((statId) => foldedStatIds.has(statId));
+      if (excludeStatIds.length === allStats.length) return null;
+      return {
+        key,
+        variant: isFracturedMod(mod)
+          ? state === EXPLICIT_VARIANT
+            ? EXPLICIT_VARIANT
+            : FRACTURED_VARIANT
+          : null,
+        excludeStatIds,
+      };
+    })
+    .filter(Boolean);
+}
+
 function isEnchantSource(source) {
   return ['enchant', 'enhancement', 'rune', 'skill', 'bonded', 'sanctum'].includes(source);
 }
@@ -381,12 +463,14 @@ function withTier(label, mod) {
   return Number.isFinite(tier) && tier > 0 ? `${label}-${tier}` : label;
 }
 
-// Source wins over the text-based prefix/suffix heuristic.
-function affixBadge(mod) {
+// Source wins over the text-based prefix/suffix heuristic. A fractured mod
+// switched to the regular variant keeps its original row styling but displays
+// the ordinary prefix/suffix badge.
+function affixBadge(mod, variant = null) {
   if (mod.source === 'corruption') return 'CE';
   if (mod.source === 'implicit') return '◆';
   if (isEnchantSource(mod.source)) return '⬡';
-  if (mod.source === 'fractured') {
+  if (mod.source === 'fractured' && variant !== EXPLICIT_VARIANT) {
     return withTier(mod.affix === 'suffix' ? 'FS' : 'FP', mod);
   }
   if (mod.source === 'desecrated') {
@@ -400,11 +484,11 @@ function affixBadge(mod) {
   return '•';
 }
 
-function affixBadgeKind(mod) {
+function affixBadgeKind(mod, variant = null) {
   if (mod.source === 'corruption') return 'corruption';
   if (mod.source === 'implicit') return 'implicit';
   if (isEnchantSource(mod.source)) return 'socket';
-  if (mod.source === 'fractured') return 'fractured';
+  if (mod.source === 'fractured' && variant !== EXPLICIT_VARIANT) return 'fractured';
   if (mod.source === 'desecrated' || mod.source === 'crafted') return mod.source;
   if (mod.affix === 'prefix' || mod.affix === 'suffix') return mod.affix;
   return 'other';
@@ -479,6 +563,9 @@ function PriceApp() {
   const [enabled, setEnabled] = useState({});
   const [values, setValues] = useState({});
   const [includeBase, setIncludeBase] = useState(false);
+  const [pseudoOpen, setPseudoOpen] = useState(false);
+  const [pseudoEnabled, setPseudoEnabled] = useState({});
+  const [pseudoOverrides, setPseudoOverrides] = useState({});
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filters, setFilters] = useState({
     ilvl: '',
@@ -619,7 +706,9 @@ function PriceApp() {
       const initialEnabled = Object.fromEntries(
         (nextItem.mods ?? []).map((mod) => [
           modKey(mod),
-          mod.affix === 'prefix' || mod.affix === 'suffix',
+          isFracturedMod(mod)
+            ? FRACTURED_VARIANT
+            : mod.affix === 'prefix' || mod.affix === 'suffix',
         ]),
       );
       const initialValues = Object.fromEntries(
@@ -630,7 +719,11 @@ function PriceApp() {
       );
       setEnabled(initialEnabled);
       setValues(initialValues);
-      setIncludeBase(false);
+      const initialPseudoMods = buildPseudoMods(nextItem, initialValues);
+      setPseudoEnabled(Object.fromEntries(initialPseudoMods.map((pseudo) => [pseudo.id, false])));
+      setPseudoOverrides({});
+      setPseudoOpen(false);
+      setIncludeBase(BASE_VARIANT_OFF);
       setEquipment(createEquipmentState(nextItem.properties));
       setFilters((prev) => ({
         ...prev,
@@ -655,6 +748,26 @@ function PriceApp() {
       offError?.();
     };
   }, [runSearch]);
+
+  const pseudoMods = useMemo(() => buildPseudoMods(item, values), [item, values]);
+  const foldedStatIds = useMemo(() => {
+    const ids = new Set();
+    for (const pseudo of pseudoMods) {
+      if (!pseudoEnabled[pseudo.id]) continue;
+      for (const statId of pseudo.contributorStatIds ?? []) ids.add(statId);
+    }
+    return ids;
+  }, [pseudoEnabled, pseudoMods]);
+  const foldedModKeys = useMemo(() => {
+    const keys = new Set();
+    for (const mod of item?.mods ?? []) {
+      const stats = modStatsOf(mod);
+      if (stats.length && stats.every((stat) => foldedStatIds.has(statKeyOf(stat)))) {
+        keys.add(modKey(mod));
+      }
+    }
+    return keys;
+  }, [foldedStatIds, item]);
 
   // Keep the badge tooltip fully inside the price window instead of letting
   // it overflow the viewport edge.
@@ -683,7 +796,20 @@ function PriceApp() {
   const toggleMod = useCallback(
     (key) => {
       if (!item) return;
-      setEnabled((prev) => ({ ...prev, [key]: !prev[key] }));
+      const mod = (item.mods ?? []).find((entry) => modKey(entry) === key);
+      if (isFracturedMod(mod)) {
+        setEnabled((prev) => {
+          if (prev[key] === FRACTURED_VARIANT) {
+            return { ...prev, [key]: EXPLICIT_VARIANT };
+          }
+          if (prev[key] === EXPLICIT_VARIANT) {
+            return { ...prev, [key]: false };
+          }
+          return { ...prev, [key]: FRACTURED_VARIANT };
+        });
+      } else {
+        setEnabled((prev) => ({ ...prev, [key]: !prev[key] }));
+      }
       setDirty(true);
     },
     [item],
@@ -694,22 +820,49 @@ function PriceApp() {
     setDirty(true);
   }, []);
 
-  const scaleValues = useCallback((factor) => {
-    setValues((prev) => {
-      const next = { ...prev };
-      for (const [key, raw] of Object.entries(next)) {
-        if (raw === '' || raw === null) continue;
-        const number = Number(raw);
-        if (!Number.isFinite(number)) continue;
-        next[key] = String(Math.round(number * factor));
-      }
-      return next;
-    });
+  const updatePseudoValue = useCallback((key, raw) => {
+    setPseudoOverrides((prev) => ({ ...prev, [key]: raw }));
     setDirty(true);
   }, []);
 
+  const togglePseudo = useCallback((id) => {
+    setPseudoEnabled((prev) => ({ ...prev, [id]: !prev[id] }));
+    setDirty(true);
+  }, []);
+
+  const scaleValues = useCallback(
+    (factor) => {
+      setValues((prev) => {
+        const next = { ...prev };
+        for (const [key, raw] of Object.entries(next)) {
+          if (raw === '' || raw === null) continue;
+          const number = Number(raw);
+          if (!Number.isFinite(number)) continue;
+          next[key] = String(Math.round(number * factor));
+        }
+        return next;
+      });
+      setPseudoOverrides((prev) => {
+        const next = { ...prev };
+        for (const pseudo of pseudoMods) {
+          const raw = next[pseudo.key] ?? String(pseudo.value);
+          const number = Number(raw);
+          if (!Number.isFinite(number)) continue;
+          next[pseudo.key] = String(Math.round(number * factor));
+        }
+        return next;
+      });
+      setDirty(true);
+    },
+    [pseudoMods],
+  );
+
   const toggleBase = useCallback(() => {
-    setIncludeBase((prev) => !prev);
+    setIncludeBase((prev) => {
+      if (prev === BASE_VARIANT_BASE) return BASE_VARIANT_CLASS;
+      if (prev === BASE_VARIANT_CLASS) return BASE_VARIANT_OFF;
+      return BASE_VARIANT_BASE;
+    });
     setDirty(true);
   }, []);
 
@@ -741,11 +894,30 @@ function PriceApp() {
     setDirty(true);
   }, []);
 
+  const selectedMods = useMemo(() => {
+    const entries = selectedModEntries(item, enabled, foldedStatIds);
+    for (const pseudo of pseudoMods) {
+      if (!pseudoEnabled[pseudo.id]) continue;
+      const raw = pseudoOverrides[pseudo.key] ?? String(pseudo.value);
+      const number = Number(raw);
+      entries.push({
+        key: pseudo.key,
+        statId: pseudo.id,
+        pseudo: true,
+        min: Number.isFinite(number) ? Math.floor(number) : 0,
+      });
+    }
+    return entries;
+  }, [enabled, foldedStatIds, item, pseudoEnabled, pseudoMods, pseudoOverrides]);
+  const searchValues = useMemo(
+    () => ({ ...values, ...pseudoOverrides }),
+    [pseudoOverrides, values],
+  );
+
   const handleSearch = useCallback(() => {
     if (!item) return;
-    const keys = (item.mods ?? []).filter((mod) => enabled[modKey(mod)]).map(modKey);
-    runSearch(item, keys, values, includeBase, { ...filters, equipment });
-  }, [enabled, equipment, filters, includeBase, item, runSearch, values]);
+    runSearch(item, selectedMods, searchValues, includeBase, { ...filters, equipment });
+  }, [equipment, filters, includeBase, item, runSearch, searchValues, selectedMods]);
 
   const startResize = useCallback(async (event) => {
     event.preventDefault();
@@ -798,10 +970,6 @@ function PriceApp() {
     }
   }, [result, t]);
 
-  const selectedKeys = useMemo(
-    () => (item?.mods ?? []).filter((mod) => enabled[modKey(mod)]).map(modKey),
-    [enabled, item],
-  );
   const groupedMods = useMemo(() => {
     const groups = new Map(MOD_GROUPS.map((group) => [group.id, []]));
     for (const mod of item?.mods ?? []) groups.get(modGroup(mod)).push(mod);
@@ -829,12 +997,15 @@ function PriceApp() {
   const toggleAllAffixes = useCallback(() => {
     setEnabled((prev) => {
       const next = { ...prev };
-      const target = !affixKeys.every((key) => prev[key]);
-      for (const key of affixKeys) next[key] = target;
+      const target = !affixKeys.every((key) => Boolean(prev[key]));
+      for (const key of affixKeys) {
+        const mod = (item?.mods ?? []).find((entry) => modKey(entry) === key);
+        next[key] = isFracturedMod(mod) ? (target ? FRACTURED_VARIANT : false) : target;
+      }
       return next;
     });
     setDirty(true);
-  }, [affixKeys]);
+  }, [affixKeys, item]);
 
   const isDefenceItem = useMemo(
     () => DEFENCE_KEYS.some((key) => item?.properties?.[key] != null),
@@ -854,6 +1025,37 @@ function PriceApp() {
     /sceptres?/i.test(String(item?.itemClass ?? '')) && item?.properties?.spirit != null;
   const primaryItemLabel =
     isUnique && item?.name ? item.name : item?.baseType || item?.name || 'Unknown item';
+  const baseVariant =
+    includeBase === BASE_VARIANT_CLASS
+      ? BASE_VARIANT_CLASS
+      : includeBase === BASE_VARIANT_BASE
+        ? BASE_VARIANT_BASE
+        : BASE_VARIANT_OFF;
+  const baseLabel =
+    baseVariant === BASE_VARIANT_CLASS ? item?.itemClass || primaryItemLabel : primaryItemLabel;
+  const baseStateLabel =
+    baseVariant === BASE_VARIANT_CLASS
+      ? t.classState
+      : baseVariant === BASE_VARIANT_BASE
+        ? t.baseState
+        : null;
+  const baseTitle =
+    baseVariant === BASE_VARIANT_CLASS
+      ? t.includeClassTitle
+      : baseVariant === BASE_VARIANT_BASE
+        ? t.baseModeTitle
+        : isUnique
+          ? t.includeUniqueTitle
+          : t.includeBaseTitle;
+  const baseAria = `${
+    baseVariant === BASE_VARIANT_CLASS
+      ? t.searchByClassAria
+      : isUnique
+        ? t.searchByItemAria
+        : t.searchByBaseAria
+  } ${baseLabel}${
+    baseStateLabel ? `. ${t.baseModeAria}: ${baseStateLabel}` : ''
+  }`;
   const rarityClass = ['normal', 'magic', 'rare', 'unique'].includes(item?.rarityGroup)
     ? `rarity-${item.rarityGroup}`
     : 'rarity-normal';
@@ -914,16 +1116,17 @@ function PriceApp() {
             <div className="price-item-main">
               <div className="price-item-name">
                 <label
-                  className="price-base-filter"
-                  title={isUnique ? t.includeUniqueTitle : t.includeBaseTitle}
+                  className={`price-base-filter base-${baseVariant ?? 'off'}`}
+                  data-base-variant={baseVariant ?? 'off'}
+                  title={baseTitle}
                 >
                   <input
                     type="checkbox"
-                    checked={includeBase}
+                    checked={Boolean(includeBase)}
                     onChange={toggleBase}
-                    aria-label={`${isUnique ? t.searchByItemAria : t.searchByBaseAria} ${primaryItemLabel}`}
+                    aria-label={baseAria}
                   />
-                  <span>{primaryItemLabel}</span>
+                  <span>{baseLabel}</span>
                 </label>
               </div>
               <div className="price-item-sub">
@@ -1111,29 +1314,64 @@ function PriceApp() {
                     )}
                     {group.mods.map((mod, index) => {
                       const key = modKey(mod);
+                      const folded = foldedModKeys.has(key);
                       const inputId = `price-mod-${group.id}-${index}`;
+                      const state = enabled[key];
+                      const fractured = isFracturedMod(mod);
+                      const regularFracture = fractured && state === EXPLICIT_VARIANT;
                       const sourceLabel =
-                        sourceText[mod.source] ??
+                        sourceText[regularFracture ? null : mod.source] ??
                         (mod.affix === 'prefix'
                           ? sourceText.prefix
                           : mod.affix === 'suffix'
                             ? sourceText.suffix
                             : sourceText.explicit);
+                      const stateLabel = fractured
+                        ? state === EXPLICIT_VARIANT
+                          ? t.explicitState
+                          : state === FRACTURED_VARIANT
+                            ? t.fracturedState
+                            : null
+                        : null;
                       const tooltip = mod.modName
-                        ? `${sourceLabel}: ${mod.modName}${mod.tier ? ` (T${mod.tier})` : ''}`
-                        : undefined;
+                        ? `${sourceLabel ? `${sourceLabel}: ` : ''}${mod.modName}${
+                            mod.tier ? ` (T${mod.tier})` : ''
+                          }${stateLabel ? ` · ${stateLabel}` : ''}${
+                            folded ? ` · ${t.pseudoFolded}` : ''
+                          }`
+                        : folded
+                          ? t.pseudoFolded
+                          : undefined;
+                      const variantClass = fractured
+                        ? ` mod-variant-${state === EXPLICIT_VARIANT ? EXPLICIT_VARIANT : FRACTURED_VARIANT}${
+                            state ? '' : ' mod-off'
+                          }`
+                        : '';
                       return (
-                        <div className={`price-mod mod-${mod.source ?? 'explicit'}`} key={key}>
+                        <div
+                          className={`price-mod mod-${mod.source ?? 'explicit'}${variantClass}${
+                            folded ? ' is-folded' : ''
+                          }`}
+                          data-fractured-variant={fractured ? state || 'off' : undefined}
+                          data-folded={folded || undefined}
+                          title={tooltip}
+                          key={key}
+                        >
                           <input
                             id={inputId}
                             className="price-mod-check"
                             type="checkbox"
-                            checked={Boolean(enabled[key])}
+                            checked={Boolean(state)}
                             onChange={() => toggleMod(key)}
-                            aria-label={`${t.includeModAria} ${mod.text}`}
+                            title={fractured ? t.fracturedModeTitle : undefined}
+                            aria-label={`${t.includeModAria} ${mod.text}${
+                              fractured && stateLabel
+                                ? `. ${t.fracturedModeAria}: ${stateLabel}`
+                                : ''
+                            }`}
                           />
                           <span
-                            className={`price-affix-kind ${affixBadgeKind(mod)}`}
+                            className={`price-affix-kind ${affixBadgeKind(mod, state)}`}
                             onMouseEnter={(event) =>
                               setBadgeTip({
                                 mod,
@@ -1144,7 +1382,7 @@ function PriceApp() {
                             }
                             onMouseLeave={() => setBadgeTip(null)}
                           >
-                            {affixBadge(mod)}
+                            {affixBadge(mod, state)}
                           </span>
                           <label className="price-mod-text" htmlFor={inputId}>
                             {mod.text}
@@ -1167,6 +1405,62 @@ function PriceApp() {
               ))
             ) : (
               <div className="price-muted">{t.noModifiers}</div>
+            )}
+            {pseudoMods.length > 0 && (
+              <div className="price-pseudo">
+                <button
+                  type="button"
+                  className="price-section-head price-section-toggle price-pseudo-toggle"
+                  onClick={() => setPseudoOpen((open) => !open)}
+                  aria-expanded={pseudoOpen}
+                >
+                  <span className="price-section-chevron">▸</span>
+                  <span className="price-pseudo-title">{t.pseudo}</span>
+                  <small>{pseudoMods.length}</small>
+                </button>
+                {pseudoOpen && (
+                  <div className="price-mod-list price-pseudo-list">
+                    {pseudoMods.map((pseudo, index) => {
+                      const checkId = `price-pseudo-${index}`;
+                      const active = Boolean(pseudoEnabled[pseudo.id]);
+                      const sourceTitle = `${t.pseudoSources}: ${pseudo.sources.join(' · ')}`;
+                      return (
+                        <div
+                          className={`price-mod price-pseudo-mod${active ? '' : ' mod-off'}`}
+                          data-pseudo={pseudo.id}
+                          key={pseudo.id}
+                          title={sourceTitle}
+                        >
+                          <input
+                            id={checkId}
+                            className="price-mod-check"
+                            type="checkbox"
+                            checked={active}
+                            onChange={() => togglePseudo(pseudo.id)}
+                            title={t.pseudoToggleTitle}
+                            aria-label={`${t.pseudoAria} ${pseudo.label}`}
+                          />
+                          <span className="price-affix-kind pseudo">PSEUDO</span>
+                          <label className="price-mod-text" htmlFor={checkId}>
+                            {pseudo.label}
+                          </label>
+                          <input
+                            id={`${checkId}-value`}
+                            className="price-mod-value"
+                            type="number"
+                            step="1"
+                            value={pseudoOverrides[pseudo.key] ?? String(pseudo.value)}
+                            onChange={(event) => updatePseudoValue(pseudo.key, event.target.value)}
+                            onClick={(event) => event.stopPropagation()}
+                            title={t.minValueTitle}
+                            aria-label={`${t.pseudoValueAria} ${pseudo.label}`}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             )}
           </div>
 
