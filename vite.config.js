@@ -20,7 +20,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(projectRoot, 'src/renderer/index.html'),
-        price: resolve(projectRoot, 'src/renderer/price.html'),
       },
     },
   },

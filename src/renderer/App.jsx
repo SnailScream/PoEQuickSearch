@@ -18,7 +18,6 @@ const DEFAULT_NINJA_GAME = 'poe2';
 const DEFAULT_NINJA_CATEGORY = 'Currency';
 const DEFAULT_NINJA_LANG = 'en';
 const DEFAULT_UI_LANGUAGE = 'ru';
-const DEFAULT_PRICE_UI_LANGUAGE = 'en';
 const SESSION_KEY = 'poe-quick-search:session';
 const MODIFIER_KEYS = new Set(['Control', 'Alt', 'Shift', 'Meta']);
 
@@ -83,7 +82,6 @@ const UI_TEXT = {
     captureHint: 'Нажмите сочетание… Esc — отмена',
     hotkeyHint: 'Например: Alt+Shift+Q, Ctrl+Alt+K',
     uiLanguage: 'Язык интерфейса',
-    priceUiLanguage: 'Язык интерфейса прайсчекера',
     tier: 'Тир',
     weight: 'Вес',
     values: 'Значения',
@@ -144,7 +142,6 @@ const UI_TEXT = {
     captureHint: 'Press a shortcut… Esc to cancel',
     hotkeyHint: 'For example: Alt+Shift+Q, Ctrl+Alt+K',
     uiLanguage: 'Interface language',
-    priceUiLanguage: 'Price checker interface language',
     tier: 'Tier',
     weight: 'Weight',
     values: 'Values',
@@ -861,7 +858,6 @@ export default function App() {
   const [hotkey, setHotkey] = useState(DEFAULT_HOTKEY);
   const [pinned, setPinned] = useState(true);
   const [uiLanguage, setUiLanguage] = useState(DEFAULT_UI_LANGUAGE);
-  const [priceUiLanguage, setPriceUiLanguage] = useState(DEFAULT_PRICE_UI_LANGUAGE);
   const [showSettings, setShowSettings] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [settingsMessage, setSettingsMessage] = useState('');
@@ -1166,23 +1162,6 @@ export default function App() {
     [uiLanguage],
   );
 
-  const changePriceUiLanguage = useCallback(
-    async (nextLanguage) => {
-      const language = detectUiLanguage(nextLanguage);
-      if (language === priceUiLanguage) return;
-      setPriceUiLanguage(language);
-      try {
-        const response = await window.wikiApi.setPriceUiLanguage(language);
-        if (response?.priceUiLanguage) {
-          setPriceUiLanguage(detectUiLanguage(response.priceUiLanguage));
-        }
-      } catch {
-        // keep the local choice if the setting cannot be saved
-      }
-    },
-    [priceUiLanguage],
-  );
-
   const chooseBase = useCallback((name) => {
     setCraftQuery(name);
     if (inputRef.current) {
@@ -1237,9 +1216,6 @@ export default function App() {
         if (settings?.hotkey) setHotkey(settings.hotkey);
         if (typeof settings?.pinned === 'boolean') setPinned(settings.pinned);
         if (settings?.uiLanguage) setUiLanguage(detectUiLanguage(settings.uiLanguage));
-        if (settings?.priceUiLanguage) {
-          setPriceUiLanguage(detectUiLanguage(settings.priceUiLanguage));
-        }
       })
       .catch(() => {});
   }, []);
@@ -2306,23 +2282,6 @@ export default function App() {
                   role="tab"
                   aria-selected={uiLanguage === item.id}
                   title={`${t('uiLanguage')}: ${item.label}`}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="setting-row">
-            <span>{t('priceUiLanguage')}</span>
-            <div className="lang-tabs" role="tablist" aria-label={t('priceUiLanguage')}>
-              {UI_LANGUAGES.map((item) => (
-                <button
-                  key={item.id}
-                  className={`lang-tab ${priceUiLanguage === item.id ? 'active' : ''}`}
-                  onClick={() => changePriceUiLanguage(item.id)}
-                  role="tab"
-                  aria-selected={priceUiLanguage === item.id}
-                  title={`${t('priceUiLanguage')}: ${item.label}`}
                 >
                   {item.label}
                 </button>
