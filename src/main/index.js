@@ -28,7 +28,7 @@ const MAX_HEIGHT = 640;
 const SEARCH_WIDTH = 540;
 const CRAFT_WIDTH = 920;
 const MIN_WIDTH = 420;
-const MAX_WIDTH = 1100;
+const MAX_WIDTH = 1200;
 const TRAY_ICON = path.join(__dirname, 'assets', 'tray.png');
 
 let windowRef = null;

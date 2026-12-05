@@ -5,10 +5,11 @@ const SETTINGS_HEIGHT = 262;
 const DETAIL_HEIGHT = 436;
 const DETAIL_LOADING_HEIGHT = 120;
 const CRAFT_HEIGHT = 436;
-const NINJA_HEIGHT = 436;
+const NINJA_HEIGHT = 468;
 const SEARCH_WIDTH = 540;
 const CRAFT_WIDTH = 920;
-const NINJA_WIDTH = 920;
+const NINJA_WIDTH = 1120;
+const NINJA_RENDER_LIMIT = 1000;
 const ROW_HEIGHT = 52;
 const MAX_VISIBLE = 7;
 const DEFAULT_HOTKEY = 'Alt+Shift+Q';
@@ -56,6 +57,7 @@ const UI_TEXT = {
     openWikiArticle: 'Открыть статью на Wiki',
     craftTruncated: 'Показаны первые 8 совпадений по базам. ',
     ninjaCategory: 'Категория poe.ninja',
+    ninjaGroup: 'Группа poe.ninja',
     league: 'Лига',
     ninjaLeague: 'Лига poe.ninja',
     loadingLeagues: 'Загрузка…',
@@ -66,6 +68,8 @@ const UI_TEXT = {
     chart: 'График',
     trend: 'Тренд за 7 дней',
     loadingNinja: 'Загружаем данные poe.ninja…',
+    ninjaLimitNotice:
+      'Показаны первые {shown} из {total}. Уточните поиск, чтобы найти остальные.',
     ninjaFootnote: 'Цены poe.ninja — оценка сообщества, не официальные данные GGG.',
     back: 'Назад к результатам',
     loadingArticle: 'Загрузка статьи…',
@@ -116,6 +120,7 @@ const UI_TEXT = {
     openWikiArticle: 'Open article on Wiki',
     craftTruncated: 'Showing the first 8 base matches. ',
     ninjaCategory: 'poe.ninja category',
+    ninjaGroup: 'poe.ninja group',
     league: 'League',
     ninjaLeague: 'poe.ninja league',
     loadingLeagues: 'Loading…',
@@ -126,6 +131,8 @@ const UI_TEXT = {
     chart: 'Chart',
     trend: '7-Day Trend',
     loadingNinja: 'Loading poe.ninja data…',
+    ninjaLimitNotice:
+      'Showing the first {shown} of {total}. Refine your search to find the rest.',
     ninjaFootnote: 'poe.ninja prices are a community estimate, not official GGG data.',
     back: 'Back to results',
     loadingArticle: 'Loading article…',
@@ -255,45 +262,166 @@ const NINJA_LANGS = [
   { id: 'ru', label: 'RU' },
 ];
 
-const NINJA_CATEGORIES = {
+const NINJA_GROUPS = {
   poe1: [
-    { id: 'All', label: 'All' },
-    { id: 'Currency', label: 'Currency' },
-    { id: 'Fragment', label: 'Fragments' },
-    { id: 'Runegraft', label: 'Runegrafts' },
-    { id: 'AllflameEmber', label: 'Allflame Embers' },
-    { id: 'Tattoo', label: 'Tattoos' },
-    { id: 'Omen', label: 'Omens' },
-    { id: 'Ducat', label: 'Ducats' },
-    { id: 'EnshroudingCrystal', label: 'Enshrouding Crystals' },
-    { id: 'DivinationCard', label: 'Divination Cards' },
-    { id: 'Artifact', label: 'Artifacts' },
-    { id: 'Oil', label: 'Oils' },
-    { id: 'DeliriumOrb', label: 'Delirium Orbs' },
-    { id: 'Astrolabe', label: 'Astrolabes' },
-    { id: 'Thread', label: 'Threads' },
-    { id: 'Fossil', label: 'Fossils' },
-    { id: 'Resonator', label: 'Resonators' },
-    { id: 'Essence', label: 'Essences' },
+    {
+      id: 'general',
+      label: 'General',
+      labelRu: 'Общее',
+      categories: [
+        { id: 'Currency', label: 'Currency', labelRu: 'Валюта' },
+        { id: 'Fragment', label: 'Fragments', labelRu: 'Фрагменты' },
+        { id: 'Wombgift', label: 'Wombgifts', labelRu: 'Дары утробы' },
+        { id: 'Runegraft', label: 'Runegrafts', labelRu: 'Рунограммы' },
+        { id: 'AllflameEmber', label: 'Allflame Embers', labelRu: 'Угли Всепламени' },
+        { id: 'Corpse', label: 'Corpses', labelRu: 'Трупы' },
+        { id: 'Viscera', label: 'Viscera', labelRu: 'Внутренности' },
+        { id: 'Tattoo', label: 'Tattoos', labelRu: 'Татуировки' },
+        { id: 'Omen', label: 'Omens', labelRu: 'Предзнаменования' },
+        { id: 'Ducat', label: 'Ducats', labelRu: 'Дукаты' },
+        {
+          id: 'EnshroudingCrystal',
+          label: 'Enshrouding Crystals',
+          labelRu: 'Затуманивающие кристаллы',
+        },
+        { id: 'DivinationCard', label: 'Divination Cards', labelRu: 'Гадальные карты' },
+        { id: 'Artifact', label: 'Artifacts', labelRu: 'Артефакты' },
+        { id: 'Oil', label: 'Oils', labelRu: 'Масла' },
+      ],
+    },
+    {
+      id: 'equipment',
+      label: 'Equipment & gems',
+      labelRu: 'Снаряжение и камни',
+      categories: [
+        { id: 'UniqueWeapon', label: 'Unique Weapons', labelRu: 'Уникальное оружие' },
+        { id: 'UniqueArmour', label: 'Unique Armours', labelRu: 'Уникальные доспехи' },
+        {
+          id: 'UniqueAccessory',
+          label: 'Unique Accessories',
+          labelRu: 'Уникальная бижутерия',
+        },
+        { id: 'UniqueFlask', label: 'Unique Flasks', labelRu: 'Уникальные флаконы' },
+        { id: 'UniqueJewel', label: 'Unique Jewels', labelRu: 'Уникальные самоцветы' },
+        { id: 'ForbiddenJewel', label: 'Forbidden Jewels', labelRu: 'Запретные самоцветы' },
+        { id: 'ShrineBelt', label: 'Shrine Belts', labelRu: 'Пояса святынь' },
+        { id: 'UniqueTincture', label: 'Unique Tinctures', labelRu: 'Уникальные микстуры' },
+        { id: 'UniqueRelic', label: 'Unique Relics', labelRu: 'Уникальные реликвии' },
+        { id: 'SkillGem', label: 'Skill Gems', labelRu: 'Камни умений' },
+        { id: 'ImbuedGem', label: 'Imbued Gems', labelRu: 'Камни со встроенной поддержкой' },
+        { id: 'ClusterJewel', label: 'Cluster Jewels', labelRu: 'Кластерные самоцветы' },
+      ],
+    },
+    {
+      id: 'atlas',
+      label: 'Atlas',
+      labelRu: 'Атлас',
+      categories: [
+        { id: 'Map', label: 'Maps', labelRu: 'Карты' },
+        { id: 'BlightedMap', label: 'Blighted Maps', labelRu: 'Заражённые карты' },
+        {
+          id: 'BlightRavagedMap',
+          label: 'Blight-ravaged Maps',
+          labelRu: 'Разорённые Скверной карты',
+        },
+        { id: 'UniqueMap', label: 'Unique Maps', labelRu: 'Уникальные карты' },
+        { id: 'ValdoMap', label: 'Valdo Maps', labelRu: 'Карты Валдо' },
+        { id: 'DeliriumOrb', label: 'Delirium Orbs', labelRu: 'Сферы Делириума' },
+        { id: 'Invitation', label: 'Invitations', labelRu: 'Приглашения' },
+        { id: 'Astrolabe', label: 'Astrolabes', labelRu: 'Астролябии' },
+        { id: 'Thread', label: 'Threads', labelRu: 'Нити' },
+        { id: 'IncursionTemple', label: 'Temples', labelRu: 'Храмы' },
+        { id: 'ScryingOrb', label: 'Scrying Orbs', labelRu: 'Заговаривающие сферы' },
+      ],
+    },
+    {
+      id: 'crafting',
+      label: 'Crafting',
+      labelRu: 'Создание предметов',
+      categories: [
+        { id: 'BaseType', label: 'Base Types', labelRu: 'Базовые типы' },
+        { id: 'Flask', label: 'Flasks', labelRu: 'Флаконы' },
+        { id: 'Fossil', label: 'Fossils', labelRu: 'Ископаемые' },
+        { id: 'Resonator', label: 'Resonators', labelRu: 'Резонаторы' },
+        { id: 'Beast', label: 'Beasts', labelRu: 'Звери' },
+        { id: 'Essence', label: 'Essences', labelRu: 'Сущности' },
+      ],
+    },
   ],
   poe2: [
-    { id: 'All', label: 'All' },
-    { id: 'Currency', label: 'Currency' },
-    { id: 'Fragments', label: 'Fragments' },
-    { id: 'Abyss', label: 'Abyssal Bones' },
-    { id: 'UncutGems', label: 'Uncut Gems' },
-    { id: 'LineageSupportGems', label: 'Lineage Gems' },
-    { id: 'Essences', label: 'Essences' },
-    { id: 'SoulCores', label: 'Soul Cores' },
-    { id: 'Idols', label: 'Idols' },
-    { id: 'Runes', label: 'Runes' },
-    { id: 'Ritual', label: 'Omens' },
-    { id: 'Expedition', label: 'Expedition' },
-    { id: 'Delirium', label: 'Liquid Emotions' },
-    { id: 'Breach', label: 'Catalysts' },
-    { id: 'Verisium', label: 'Verisium' },
+    {
+      id: 'general',
+      label: 'General',
+      labelRu: 'Общее',
+      categories: [
+        { id: 'Currency', label: 'Currency', labelRu: 'Валюта' },
+        { id: 'Fragments', label: 'Fragments', labelRu: 'Фрагменты' },
+        { id: 'Abyss', label: 'Abyssal Bones', labelRu: 'Кости Бездны' },
+        { id: 'UncutGems', label: 'Uncut Gems', labelRu: 'Неогранённые камни' },
+        { id: 'LineageSupportGems', label: 'Lineage Gems', labelRu: 'Династические камни' },
+        { id: 'Essences', label: 'Essences', labelRu: 'Сущности' },
+        { id: 'SoulCores', label: 'Soul Cores', labelRu: 'Ядра душ' },
+        { id: 'Idols', label: 'Idols', labelRu: 'Идолы' },
+        { id: 'Runes', label: 'Runes', labelRu: 'Руны' },
+        { id: 'Ritual', label: 'Omens', labelRu: 'Предзнаменования' },
+        { id: 'Expedition', label: 'Expedition', labelRu: 'Экспедиция' },
+        { id: 'Delirium', label: 'Liquid Emotions', labelRu: 'Жидкие эмоции' },
+        { id: 'Breach', label: 'Catalysts', labelRu: 'Катализаторы' },
+        { id: 'Verisium', label: 'Verisium', labelRu: 'Веризий' },
+      ],
+    },
+    {
+      id: 'equipment',
+      label: 'Equipment',
+      labelRu: 'Снаряжение',
+      categories: [
+        { id: 'UniqueWeapons', label: 'Unique Weapons', labelRu: 'Уникальное оружие' },
+        { id: 'UniqueArmours', label: 'Unique Armours', labelRu: 'Уникальные доспехи' },
+        {
+          id: 'UniqueAccessories',
+          label: 'Unique Accessories',
+          labelRu: 'Уникальная бижутерия',
+        },
+        { id: 'UniqueFlasks', label: 'Unique Flasks', labelRu: 'Уникальные флаконы' },
+        { id: 'UniqueCharms', label: 'Unique Charms', labelRu: 'Уникальные обереги' },
+        { id: 'UniqueJewels', label: 'Unique Jewels', labelRu: 'Уникальные самоцветы' },
+        {
+          id: 'UniqueSanctumRelics',
+          label: 'Unique Relics',
+          labelRu: 'Уникальные реликвии',
+        },
+      ],
+    },
+    {
+      id: 'atlas',
+      label: 'Atlas',
+      labelRu: 'Атлас',
+      categories: [
+        { id: 'UniqueTablets', label: 'Unique Tablets', labelRu: 'Уникальные плитки' },
+        { id: 'PrecursorTablets', label: 'Precursor Tablets', labelRu: 'Плитки предтеч' },
+      ],
+    },
   ],
 };
+
+const NINJA_GROUP_ALL = { id: 'all', label: 'All', labelRu: 'Все' };
+
+function ninjaGroupList(game) {
+  return NINJA_GROUPS[game] ?? [];
+}
+
+function ninjaGroupCategories(game, groupId) {
+  return ninjaGroupList(game).find((group) => group.id === groupId)?.categories ?? [];
+}
+
+function resolveNinjaGroup(game, value) {
+  if (value === 'all') return 'all';
+  return ninjaGroupList(game).some((group) => group.id === value) ? value : 'general';
+}
+
+function defaultNinjaCategory(game, groupId) {
+  return ninjaGroupCategories(game, groupId)[0]?.id ?? 'Currency';
+}
 
 const NINJA_NUMBER_FORMATS = {
   ru: new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 4 }),
@@ -816,11 +944,17 @@ export default function App() {
       ? initial.ninjaGame
       : DEFAULT_NINJA_GAME,
   );
-  const [ninjaCategory, setNinjaCategory] = useState(
-    NINJA_CATEGORIES[ninjaGame]?.some((item) => item.id === initial.ninjaCategory)
-      ? initial.ninjaCategory
-      : DEFAULT_NINJA_CATEGORY,
+  const [ninjaGroup, setNinjaGroup] = useState(() =>
+    resolveNinjaGroup(ninjaGame, initial.ninjaGroup),
   );
+  const [ninjaCategory, setNinjaCategory] = useState(() => {
+    const groupId = resolveNinjaGroup(ninjaGame, initial.ninjaGroup);
+    if (groupId === 'all') return '';
+    const categories = ninjaGroupCategories(ninjaGame, groupId);
+    return categories.some((item) => item.id === initial.ninjaCategory)
+      ? initial.ninjaCategory
+      : (categories[0]?.id ?? DEFAULT_NINJA_CATEGORY);
+  });
   const [ninjaLeague, setNinjaLeague] = useState(
     typeof initial.ninjaLeague === 'string' ? initial.ninjaLeague : '',
   );
@@ -836,11 +970,7 @@ export default function App() {
   const [ninjaError, setNinjaError] = useState('');
   const [ninjaWarning, setNinjaWarning] = useState('');
   const [ninjaReloadToken, setNinjaReloadToken] = useState(0);
-  const [ninjaScroll, setNinjaScroll] = useState({
-    scrollLeft: 0,
-    scrollWidth: 0,
-    clientWidth: 0,
-  });
+  const [ninjaMenuOpen, setNinjaMenuOpen] = useState(false);
   const [results, setResults] = useState([]);
   const [status, setStatus] = useState('idle');
   const [warning, setWarning] = useState('');
@@ -871,9 +1001,7 @@ export default function App() {
   const craftRequestId = useRef(0);
   const ninjaRequestId = useRef(0);
   const ninjaLeaguesRequestId = useRef(0);
-  const ninjaCategoriesRef = useRef(null);
-  const ninjaScrollbarRef = useRef(null);
-  const ninjaScrollDragRef = useRef(null);
+  const ninjaMenuRef = useRef(null);
   const ninjaForceRef = useRef(false);
   const detailId = useRef(0);
   const inputRef = useRef(null);
@@ -905,134 +1033,33 @@ export default function App() {
   const filteredNinjaRows = useMemo(() => {
     const needle = trimmedNinja.toLocaleLowerCase('ru-RU');
     if (!needle) return ninjaRows;
-    return ninjaRows.filter((row) =>
-      `${row.name} ${row.nameRu ?? ''} ${row.id}`
-        .toLocaleLowerCase('ru-RU')
-        .includes(needle),
-    );
+    const matches = [];
+    ninjaRows.forEach((row, index) => {
+      const name = `${row.name} ${row.nameRu ?? ''}`.toLocaleLowerCase('ru-RU');
+      const base = `${row.baseType ?? ''} ${row.baseTypeRu ?? ''}`.toLocaleLowerCase('ru-RU');
+      const id = String(row.id ?? '').toLocaleLowerCase('ru-RU');
+      if (name.includes(needle)) matches.push({ row, rank: 0, index });
+      else if (base.includes(needle)) matches.push({ row, rank: 1, index });
+      else if (id.includes(needle)) matches.push({ row, rank: 2, index });
+    });
+    matches.sort((left, right) => left.rank - right.rank || left.index - right.index);
+    return matches.map((match) => match.row);
   }, [ninjaRows, trimmedNinja]);
 
-  const ninjaScrollMax = Math.max(0, ninjaScroll.scrollWidth - ninjaScroll.clientWidth);
-  const ninjaThumbWidth =
-    ninjaScrollMax > 0
-      ? Math.max(28, Math.round((ninjaScroll.clientWidth / Math.max(ninjaScroll.scrollWidth, 1)) * ninjaScroll.clientWidth))
-      : 0;
-  const ninjaThumbLeft =
-    ninjaScrollMax > 0
-      ? Math.round((ninjaScroll.scrollLeft / ninjaScrollMax) * Math.max(0, ninjaScroll.clientWidth - ninjaThumbWidth))
-      : 0;
-
-  const syncNinjaScroll = useCallback(() => {
-    const element = ninjaCategoriesRef.current;
-    if (!element) return;
-    const next = {
-      scrollLeft: element.scrollLeft,
-      scrollWidth: element.scrollWidth,
-      clientWidth: element.clientWidth,
-    };
-    setNinjaScroll((current) =>
-      current.scrollLeft === next.scrollLeft &&
-      current.scrollWidth === next.scrollWidth &&
-      current.clientWidth === next.clientWidth
-        ? current
-        : next,
-    );
-  }, []);
-
-  const setNinjaScrollFromClientX = useCallback((clientX) => {
-    const track = ninjaScrollbarRef.current;
-    const element = ninjaCategoriesRef.current;
-    if (!track || !element) return;
-
-    const rect = track.getBoundingClientRect();
-    const scrollWidth = element.scrollWidth;
-    const clientWidth = element.clientWidth;
-    const maxScroll = Math.max(0, scrollWidth - clientWidth);
-    const thumbWidth = Math.max(
-      28,
-      Math.round((clientWidth / Math.max(scrollWidth, 1)) * clientWidth),
-    );
-    const usable = Math.max(0, rect.width - thumbWidth);
-    const ratio =
-      usable > 0
-        ? Math.min(1, Math.max(0, (clientX - rect.left - thumbWidth / 2) / usable))
-        : 0;
-    element.scrollLeft = ratio * maxScroll;
-  }, []);
-
-  const onNinjaScrollbarPointerDown = useCallback(
-    (event) => {
-      if (event.button !== 0) return;
-      const track = ninjaScrollbarRef.current;
-      const element = ninjaCategoriesRef.current;
-      if (!track || !element) return;
-
-      event.preventDefault();
-      track.setPointerCapture(event.pointerId);
-
-      const thumbRect = track
-        .querySelector('.ninja-scrollbar-thumb')
-        ?.getBoundingClientRect();
-      const onThumb =
-        thumbRect && event.clientX >= thumbRect.left && event.clientX <= thumbRect.right;
-      if (!onThumb) setNinjaScrollFromClientX(event.clientX);
-
-      ninjaScrollDragRef.current = {
-        pointerId: event.pointerId,
-        startX: event.clientX,
-        startScrollLeft: element.scrollLeft,
-      };
-    },
-    [setNinjaScrollFromClientX],
+  const visibleNinjaRows = useMemo(
+    () =>
+      filteredNinjaRows.length > NINJA_RENDER_LIMIT
+        ? filteredNinjaRows.slice(0, NINJA_RENDER_LIMIT)
+        : filteredNinjaRows,
+    [filteredNinjaRows],
   );
 
-  const onNinjaScrollbarPointerMove = useCallback((event) => {
-    const drag = ninjaScrollDragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-
-    const track = ninjaScrollbarRef.current;
-    const element = ninjaCategoriesRef.current;
-    if (!track || !element) return;
-
-    const rect = track.getBoundingClientRect();
-    const scrollWidth = element.scrollWidth;
-    const clientWidth = element.clientWidth;
-    const maxScroll = Math.max(0, scrollWidth - clientWidth);
-    const thumbWidth = Math.max(
-      28,
-      Math.round((clientWidth / Math.max(scrollWidth, 1)) * clientWidth),
-    );
-    const usable = Math.max(0, rect.width - thumbWidth);
-    const delta = usable > 0 ? (event.clientX - drag.startX) / usable : 0;
-    element.scrollLeft = drag.startScrollLeft + delta * maxScroll;
-  }, []);
-
-  const endNinjaScrollbarDrag = useCallback((event) => {
-    if (ninjaScrollDragRef.current?.pointerId !== event.pointerId) return;
-    ninjaScrollDragRef.current = null;
-    const track = ninjaScrollbarRef.current;
-    if (track?.hasPointerCapture(event.pointerId)) {
-      track.releasePointerCapture(event.pointerId);
-    }
-  }, []);
-
-  const onNinjaScrollbarKeyDown = useCallback((event) => {
-    const element = ninjaCategoriesRef.current;
-    if (!element) return;
-
-    const maxScroll = Math.max(0, element.scrollWidth - element.clientWidth);
-    let next = element.scrollLeft;
-    if (event.key === 'ArrowLeft') next -= 80;
-    else if (event.key === 'ArrowRight') next += 80;
-    else if (event.key === 'PageUp') next -= element.clientWidth * 0.8;
-    else if (event.key === 'PageDown') next += element.clientWidth * 0.8;
-    else if (event.key === 'Home') next = 0;
-    else if (event.key === 'End') next = maxScroll;
-    else return;
-
-    event.preventDefault();
-    element.scrollLeft = Math.min(maxScroll, Math.max(0, next));
-  }, []);
+  const ninjaLimitText =
+    filteredNinjaRows.length > NINJA_RENDER_LIMIT
+      ? t('ninjaLimitNotice')
+          .replace('{shown}', String(NINJA_RENDER_LIMIT))
+          .replace('{total}', String(filteredNinjaRows.length))
+      : '';
 
   const hide = useCallback(() => window.wikiApi.hide(), []);
 
@@ -1059,6 +1086,7 @@ export default function App() {
       craftLang,
       ninjaQuery,
       ninjaGame,
+      ninjaGroup,
       ninjaCategory,
       ninjaLeague,
       ninjaLang,
@@ -1082,6 +1110,7 @@ export default function App() {
     craftLang,
     ninjaQuery,
     ninjaGame,
+    ninjaGroup,
     ninjaCategory,
     ninjaLeague,
     ninjaLang,
@@ -1425,7 +1454,7 @@ export default function App() {
         const response = await window.wikiApi.ninjaOverview({
           game: ninjaGame,
           league: ninjaLeague,
-          category: ninjaCategory,
+          category: ninjaGroup === 'all' ? 'All' : ninjaCategory,
           force,
         });
         if (currentId !== ninjaRequestId.current) return;
@@ -1452,30 +1481,39 @@ export default function App() {
     })();
 
     return undefined;
-  }, [mode, ninjaGame, ninjaLeague, ninjaCategory, ninjaReloadToken]);
+  }, [mode, ninjaGame, ninjaLeague, ninjaGroup, ninjaCategory, ninjaReloadToken]);
 
   useEffect(() => {
-    if (mode !== 'ninja') return;
-    ninjaCategoriesRef.current
-      ?.querySelector('.ninja-category.active')
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
-  }, [mode, ninjaGame, ninjaCategory]);
+    if (!ninjaMenuOpen) return undefined;
+    const onPointerDown = (event) => {
+      if (!ninjaMenuRef.current?.contains(event.target)) setNinjaMenuOpen(false);
+    };
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') setNinjaMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [ninjaMenuOpen]);
 
   useEffect(() => {
-    if (mode !== 'ninja') return undefined;
-    syncNinjaScroll();
-
-    const element = ninjaCategoriesRef.current;
-    if (!element || typeof ResizeObserver === 'undefined') return undefined;
-
-    const observer = new ResizeObserver(syncNinjaScroll);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [mode, ninjaGame, ninjaCategory, syncNinjaScroll]);
+    if (!ninjaMenuOpen) return;
+    const menu = ninjaMenuRef.current?.querySelector('.ninja-menu');
+    const active = menu?.querySelector('.ninja-menu-item.active');
+    if (!menu || !active) return;
+    const menuRect = menu.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    if (activeRect.top < menuRect.top || activeRect.bottom > menuRect.bottom) {
+      menu.scrollTop += activeRect.top - menuRect.top - 8;
+    }
+  }, [ninjaMenuOpen]);
 
   useEffect(() => {
-    if (mode === 'ninja') syncNinjaScroll();
-  });
+    if (mode !== 'ninja' || showSettings) setNinjaMenuOpen(false);
+  }, [mode, showSettings]);
 
   const height = useMemo(() => {
     let contentHeight;
@@ -1658,10 +1696,12 @@ export default function App() {
 
   const chooseNinjaGame = (nextGame) => {
     if (nextGame === ninjaGame) return;
+    setNinjaMenuOpen(false);
     ninjaRequestId.current += 1;
     ninjaLeaguesRequestId.current += 1;
     setNinjaGame(nextGame);
-    setNinjaCategory(DEFAULT_NINJA_CATEGORY);
+    setNinjaGroup('general');
+    setNinjaCategory(defaultNinjaCategory(nextGame, 'general'));
     setNinjaLeague('');
     setNinjaLeagues([]);
     setNinjaRows([]);
@@ -1671,9 +1711,24 @@ export default function App() {
     setNinjaStatus('loading');
   };
 
-  const chooseNinjaCategory = (nextCategory) => {
-    if (nextCategory === ninjaCategory) return;
+  const chooseNinjaGroup = (nextGroup) => {
+    setNinjaMenuOpen(false);
+    if (nextGroup === ninjaGroup) return;
     ninjaRequestId.current += 1;
+    setNinjaGroup(nextGroup);
+    if (nextGroup !== 'all') {
+      setNinjaCategory(defaultNinjaCategory(ninjaGame, nextGroup));
+    }
+    setNinjaRows([]);
+    setNinjaMeta(null);
+    setNinjaStatus('loading');
+  };
+
+  const chooseNinjaCategory = (nextGroup, nextCategory) => {
+    setNinjaMenuOpen(false);
+    if (nextGroup === ninjaGroup && nextCategory === ninjaCategory) return;
+    ninjaRequestId.current += 1;
+    setNinjaGroup(nextGroup);
     setNinjaCategory(nextCategory);
     setNinjaRows([]);
     setNinjaMeta(null);
@@ -1709,6 +1764,17 @@ export default function App() {
 
   const ninjaName = (row) =>
     ninjaLang === 'ru' && row.nameRu ? row.nameRu : row.name;
+  const ninjaBaseName = (row) =>
+    ninjaLang === 'ru' && row.baseTypeRu ? row.baseTypeRu : row.baseType;
+  const ninjaLabel = (item) =>
+    uiLanguage === 'en' ? item.label : (item.labelRu || item.label);
+  const ninjaSelection =
+    ninjaGroup === 'all'
+      ? NINJA_GROUP_ALL
+      : (ninjaGroupCategories(ninjaGame, ninjaGroup).find(
+          (item) => item.id === ninjaCategory,
+        ) ?? { id: ninjaCategory, label: ninjaCategory, labelRu: ninjaCategory });
+  const ninjaSelectionLabel = ninjaLabel(ninjaSelection);
 
   const showResults =
     mode === 'search' &&
@@ -1846,9 +1912,73 @@ export default function App() {
       </div>
 
       <div className="searchbar">
-        <span className="sigil" aria-hidden="true">
-          ⌕
-        </span>
+        {mode !== 'ninja' && (
+          <span className="sigil" aria-hidden="true">
+            ⌕
+          </span>
+        )}
+        {mode === 'ninja' && (
+          <div className={`ninja-select ${ninjaMenuOpen ? 'open' : ''}`} ref={ninjaMenuRef}>
+            <button
+              type="button"
+              className="ninja-select-trigger"
+              onClick={() => setNinjaMenuOpen((value) => !value)}
+              aria-haspopup="menu"
+              aria-expanded={ninjaMenuOpen}
+              aria-label={t('ninjaCategory')}
+              title={ninjaSelectionLabel}
+            >
+              <span className="ninja-select-label">{ninjaSelectionLabel}</span>
+              <span className="ninja-select-caret" aria-hidden="true">
+                ▾
+              </span>
+            </button>
+            {ninjaMenuOpen && (
+              <div className="ninja-menu" role="menu" aria-label={t('ninjaCategory')}>
+                <button
+                  type="button"
+                  className={`ninja-menu-item ${ninjaGroup === 'all' ? 'active' : ''}`}
+                  role="menuitemradio"
+                  aria-checked={ninjaGroup === 'all'}
+                  onClick={() => chooseNinjaGroup('all')}
+                >
+                  {ninjaLabel(NINJA_GROUP_ALL)}
+                </button>
+                {ninjaGroupList(ninjaGame).map((group) => (
+                  <div className="ninja-menu-group" key={group.id}>
+                    <button
+                      type="button"
+                      className={`ninja-menu-group-title ${ninjaGroup === group.id ? 'active' : ''}`}
+                      role="menuitem"
+                      onClick={() => chooseNinjaGroup(group.id)}
+                    >
+                      {ninjaLabel(group)}
+                    </button>
+                    <div className="ninja-menu-sub" role="group" aria-label={ninjaLabel(group)}>
+                      {group.categories.map((item) => {
+                        const active =
+                          ninjaGroup === group.id && ninjaCategory === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className={`ninja-menu-item sub ${active ? 'active' : ''}`}
+                            role="menuitemradio"
+                            aria-checked={active}
+                            title={ninjaLabel(item)}
+                            onClick={() => chooseNinjaCategory(group.id, item.id)}
+                          >
+                            {ninjaLabel(item)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         <input
           ref={inputRef}
           value={activeQuery}
@@ -1877,6 +2007,11 @@ export default function App() {
           <button className="clear" onClick={clearQuery} aria-label={t('clear')}>
             ×
           </button>
+        )}
+        {mode === 'ninja' && (
+          <span className="sigil" aria-hidden="true">
+            ⌕
+          </span>
         )}
       </div>
 
@@ -2019,63 +2154,11 @@ export default function App() {
       {showNinja && (
         <div className="ninja open">
           <div className="ninja-controls">
-            <div
-              className="ninja-categories-wrap"
-              onWheel={(event) => {
-                const element = ninjaCategoriesRef.current;
-                if (element && element.scrollWidth > element.clientWidth) {
-                  element.scrollLeft += event.deltaY || event.deltaX;
-                }
-              }}
-            >
-              <div
-                id="ninja-categories"
-                ref={ninjaCategoriesRef}
-                className="ninja-categories"
-                role="tablist"
-                aria-label={t('ninjaCategory')}
-                onScroll={syncNinjaScroll}
-              >
-                {(NINJA_CATEGORIES[ninjaGame] ?? []).map((item) => (
-                  <button
-                    key={item.id}
-                    className={`tab ninja-category ${ninjaCategory === item.id ? 'active' : ''}`}
-                    onClick={() => chooseNinjaCategory(item.id)}
-                    role="tab"
-                    aria-selected={ninjaCategory === item.id}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-              <div
-                ref={ninjaScrollbarRef}
-                className={`ninja-scrollbar ${ninjaScrollMax > 0 ? '' : 'hidden'}`}
-                role="scrollbar"
-                aria-controls="ninja-categories"
-                aria-orientation="horizontal"
-                aria-valuemin={0}
-                aria-valuemax={ninjaScrollMax}
-                aria-valuenow={Math.round(ninjaScroll.scrollLeft)}
-                tabIndex={0}
-                onPointerDown={onNinjaScrollbarPointerDown}
-                onPointerMove={onNinjaScrollbarPointerMove}
-                onPointerUp={endNinjaScrollbarDrag}
-                onPointerCancel={endNinjaScrollbarDrag}
-                onLostPointerCapture={() => {
-                  ninjaScrollDragRef.current = null;
-                }}
-                onKeyDown={onNinjaScrollbarKeyDown}
-              >
-                <div
-                  className="ninja-scrollbar-thumb"
-                  style={{
-                    width: `${ninjaThumbWidth}px`,
-                    transform: `translateX(${ninjaThumbLeft}px)`,
-                  }}
-                />
-              </div>
-            </div>
+            {ninjaStatus === 'ready' && ninjaLimitText && (
+              <span className="ninja-limit" title={ninjaLimitText}>
+                {ninjaLimitText}
+              </span>
+            )}
             <label className="ninja-league">
               <span>{t('league')}</span>
               <select
@@ -2128,12 +2211,18 @@ export default function App() {
                 <div className="notice empty">{t('nothingFound')}</div>
               )}
               {ninjaStatus === 'ready' &&
-                filteredNinjaRows.map((row) => (
+                visibleNinjaRows.map((row) => (
                   <div className="ninja-row" key={row.id}>
                     <span className="ninja-item">
                       <NinjaIcon row={row} />
-                      <span className="ninja-name" title={row.name}>
-                        {ninjaName(row)}
+                      <span
+                        className="ninja-name-wrap"
+                        title={[ninjaName(row), ninjaBaseName(row)].filter(Boolean).join(' · ')}
+                      >
+                        <span className="ninja-name">{ninjaName(row)}</span>
+                        {row.baseType && (
+                          <span className="ninja-base">{ninjaBaseName(row)}</span>
+                        )}
                       </span>
                     </span>
                     <span className="ninja-price">
